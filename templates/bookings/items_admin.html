@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}物品項目與庫存管理 - 1151 SE 管院空間系統{% endblock %}
+
+{% block content %}
+<section>
+  <h1>可租借物品項目與庫存管理（管理員專區）</h1>
+  <p>管理員可在此查看全校可借用物品清單、即時修改總庫存數量（將連動跨教室借用重疊計算），以及新增全新的租借物品項目。</p>
+
+  <h2>目前物品清單與庫存量</h2>
+  {% if not items %}
+    <p>目前尚無任何物品項目。</p>
+  {% else %}
+    <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; width:100%; margin-bottom: 30px;">
+      <thead>
+        <tr bgcolor="#f0f0f0">
+          <th>編號</th>
+          <th>物品名稱</th>
+          <th>規格與說明</th>
+          <th>目前總庫存</th>
+          <th>啟用狀態</th>
+          <th style="min-width: 180px;">更新庫存數量</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr>
+            <td align="center">#{{ item.item_id }}</td>
+            <td><strong>{{ item.item_name }}</strong></td>
+            <td>{{ item.description or '-' }}</td>
+            <td align="center"><strong>{{ item.total_quantity }}</strong> 件</td>
+            <td align="center">
+              {% if item.is_active %}
+                <span style="color: green;">✔ 開放借用</span>
+              {% else %}
+                <span style="color: #888;">停用中</span>
+              {% endif %}
+            </td>
+            <td>
+              <form method="post" action="/admin/items/{{ item.item_id }}/quantity" style="display:inline-flex; align-items:center; gap: 6px;">
+                <label>修改為：
+                  <input type="number" name="total_quantity" value="{{ item.total_quantity }}" min="0" max="9999" style="width: 70px;" required>
+                </label>
+                <button type="submit">確認更新</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  <hr>
+
+  <h2>新增可租借物品項目</h2>
+  <form method="post" action="/admin/items" style="background:#f9f9f9; padding: 15px; border: 1px solid #ddd; max-width: 600px;">
+    <p>
+      <label>物品名稱：<br>
+        <input name="item_name" placeholder="例：4K 網路攝影機、延伸線" required style="width: 300px;">
+      </label>
+      <small>（唯一名稱）</small>
+    </p>
+    <p>
+      <label>物品說明／備註：<br>
+        <textarea name="description" rows="2" cols="45" placeholder="請填寫設備型號、配件或領取注意事項..."></textarea>
+      </label>
+    </p>
+    <p>
+      <label>初始庫存總數量：<br>
+        <input type="number" name="total_quantity" value="1" min="0" max="9999" required style="width: 100px;"> 件
+      </label>
+    </p>
+    <p>
+      <label>
+        <input type="checkbox" name="is_active" value="true" checked>
+        立即開放借用申請
+      </label>
+    </p>
+    <p>
+      <button type="submit">確認新增物品項目</button>
+    </p>
+  </form>
+</section>
+{% endblock %}

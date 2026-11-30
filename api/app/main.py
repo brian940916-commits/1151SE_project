@@ -33,3 +33,10 @@ Decision = spaces.Decision
 pending = spaces.pending
 review = spaces.review
 rooms = spaces.rooms
+RoomCreate = spaces.RoomCreate
+create_room = spaces.create_room
+
+ItemCreate = bookings.ItemCreate
+ItemQuantityUpdate = bookings.ItemQuantityUpdate
+create_item = bookings.create_item
+update_item_quantity = bookings.update_item_quantity

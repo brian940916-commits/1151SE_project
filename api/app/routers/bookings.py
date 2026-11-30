@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
 
 from ..auth import admin, current_user, optional_user
@@ -37,6 +38,17 @@ class BookingCreate(BaseModel):
 class ReviewDecision(BaseModel):
     status: Literal["approved", "rejected"]
     review_comment: str | None = Field(default=None, max_length=500)
+
+
+class ItemCreate(BaseModel):
+    item_name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    total_quantity: int = Field(default=1, ge=0)
+    is_active: bool = True
+
+
+class ItemQuantityUpdate(BaseModel):
+    total_quantity: int = Field(ge=0)
 
 
 def _format_booking_row(b: dict[str, Any], items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -77,6 +89,53 @@ def list_items(user=Depends(current_user)):
             "SELECT item_id, item_name, description, total_quantity, is_active "
             "FROM borrowable_items WHERE is_active = true ORDER BY item_id"
         ).fetchall()
+
+
+@router.get("/api/admin/items", dependencies=[Depends(admin)])
+def admin_list_items():
+    """取得所有物品清單（含停用項目，限管理員）。"""
+    with connect() as db:
+        return db.execute(
+            "SELECT item_id, item_name, description, total_quantity, is_active "
+            "FROM borrowable_items ORDER BY item_id"
+        ).fetchall()
+
+
+@router.post("/api/admin/items", status_code=201, dependencies=[Depends(admin)])
+def create_item(data: ItemCreate):
+    """新增可租借物品項目（限管理員）。"""
+    clean_name = data.item_name.strip()
+    clean_desc = data.description.strip() if data.description else None
+    try:
+        with connect() as db:
+            return db.execute(
+                """
+                INSERT INTO borrowable_items (item_name, description, total_quantity, is_active)
+                VALUES (%s, %s, %s, %s)
+                RETURNING item_id, item_name, description, total_quantity, is_active
+                """,
+                (clean_name, clean_desc, data.total_quantity, data.is_active),
+            ).fetchone()
+    except UniqueViolation:
+        raise HTTPException(status_code=409, detail=f"物品名稱「{clean_name}」已存在，請勿重複新增")
+
+
+@router.patch("/api/admin/items/{item_id}/quantity", dependencies=[Depends(admin)])
+def update_item_quantity(item_id: int, data: ItemQuantityUpdate):
+    """更新租借物品庫存數量（限管理員）。"""
+    with connect() as db:
+        row = db.execute(
+            """
+            UPDATE borrowable_items
+            SET total_quantity = %s
+            WHERE item_id = %s
+            RETURNING item_id, item_name, description, total_quantity, is_active
+            """,
+            (data.total_quantity, item_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到指定物品項目")
+        return row
 
 
 @router.get("/api/bookings/weekly")
@@ -686,4 +745,145 @@ def web_return_booking(
             url=f"/admin/bookings?error={urllib.parse.quote(f'歸還登記失敗: {ex}')}",
             status_code=303,
         )
+
+
+@router.get("/admin/items")
+def admin_items_page(request: Request, user=Depends(optional_user)):
+    """物品管理頁面（限管理員）。"""
+    if not user:
+        return RedirectResponse(
+            url=f"/auth/login?error={urllib.parse.quote('請先登入系統')}",
+            status_code=303,
+        )
+    if user["role"] != "admin":
+        return render_template(
+            request,
+            "bookings/items_admin.html",
+            {
+                "user": user,
+                "items": [],
+                "error": "需要管理員權限",
+            },
+            status_code=403,
+        )
+
+    with connect() as db:
+        items = db.execute(
+            "SELECT item_id, item_name, description, total_quantity, is_active "
+            "FROM borrowable_items ORDER BY item_id"
+        ).fetchall()
+
+    message = request.query_params.get("message")
+    error = request.query_params.get("error")
+    return render_template(
+        request,
+        "bookings/items_admin.html",
+        {
+            "user": user,
+            "items": items,
+            "message": message,
+            "error": error,
+        },
+    )
+
+
+@router.post("/admin/items")
+def web_create_item(
+    request: Request,
+    item_name: str = Form(...),
+    description: str | None = Form(None),
+    total_quantity: int = Form(1),
+    is_active: str | None = Form(None),
+    user=Depends(optional_user),
+):
+    """管理員新增可租借物品項目。"""
+    if not user or user["role"] != "admin":
+        return RedirectResponse(
+            url=f"/auth/login?error={urllib.parse.quote('需要管理員權限')}",
+            status_code=303,
+        )
+
+    clean_name = item_name.strip()
+    if not clean_name:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote('物品名稱為必填欄位')}",
+            status_code=303,
+        )
+    if total_quantity < 0:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote('物品數量不得為負數')}",
+            status_code=303,
+        )
+
+    active_bool = is_active in ("true", "on", "1", "yes") if is_active is not None else False
+    clean_desc = description.strip() if description and description.strip() else None
+
+    try:
+        with connect() as db:
+            db.execute(
+                """
+                INSERT INTO borrowable_items (item_name, description, total_quantity, is_active)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (clean_name, clean_desc, total_quantity, active_bool),
+            )
+        return RedirectResponse(
+            url=f"/admin/items?message={urllib.parse.quote(f'已成功新增租借物品「{clean_name}」！')}",
+            status_code=303,
+        )
+    except UniqueViolation:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote(f'物品名稱「{clean_name}」已存在，請勿重複新增。')}",
+            status_code=303,
+        )
+    except Exception as ex:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote(f'新增物品失敗: {ex}')}",
+            status_code=303,
+        )
+
+
+@router.post("/admin/items/{item_id}/quantity")
+def web_update_item_quantity(
+    request: Request,
+    item_id: int,
+    total_quantity: int = Form(...),
+    user=Depends(optional_user),
+):
+    """管理員更新物品數量。"""
+    if not user or user["role"] != "admin":
+        return RedirectResponse(
+            url=f"/auth/login?error={urllib.parse.quote('需要管理員權限')}",
+            status_code=303,
+        )
+
+    if total_quantity < 0:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote('物品數量不可小於 0')}",
+            status_code=303,
+        )
+
+    with connect() as db:
+        updated = db.execute(
+            """
+            UPDATE borrowable_items
+            SET total_quantity = %s
+            WHERE item_id = %s
+            RETURNING item_name, total_quantity
+            """,
+            (total_quantity, item_id),
+        ).fetchone()
+
+    if not updated:
+        return RedirectResponse(
+            url=f"/admin/items?error={urllib.parse.quote('找不到指定的物品項目')}",
+            status_code=303,
+        )
+
+    item_title = updated["item_name"]
+    msg = f"物品「{item_title}」庫存總量已成功更新為 {total_quantity} 件！"
+    return RedirectResponse(
+        url=f"/admin/items?message={urllib.parse.quote(msg)}",
+        status_code=303,
+    )
 

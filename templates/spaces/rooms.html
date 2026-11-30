@@ -34,4 +34,45 @@
     {% endfor %}
   </tbody>
 </table>
+
+{% if user and user.role == 'admin' %}
+  <hr style="margin-top: 30px;">
+  <h2>新增空間教室（管理員功能）</h2>
+  <form method="post" action="/admin/rooms" style="background:#f9f9f9; padding: 15px; border: 1px solid #ddd; max-width: 600px;">
+    <p>
+      <label>教室房號：<br>
+        <input name="room_code" placeholder="例：管501、管B12" required style="width: 200px;">
+      </label>
+      <small>（唯一代碼）</small>
+    </p>
+    <p>
+      <label>空間名稱：<br>
+        <input name="name" placeholder="例：一般教室、個案研討室" required style="width: 300px;">
+      </label>
+    </p>
+    <p>
+      <label>所在樓層：<br>
+        <input name="floor" placeholder="例：5、B1" required style="width: 100px;">
+      </label>
+    </p>
+    <p>
+      <label>容納人數（容量）：<br>
+        <input type="number" name="capacity" min="1" max="1000" placeholder="例：50（選填）" style="width: 150px;">
+      </label>
+    </p>
+    <p>
+      <label style="margin-right: 20px;">
+        <input type="checkbox" name="is_bookable" value="true" checked>
+        開放預約借用
+      </label>
+      <label>
+        <input type="checkbox" name="is_schedulable" value="true" checked>
+        開放排課使用
+      </label>
+    </p>
+    <p>
+      <button type="submit">確認新增空間教室</button>
+    </p>
+  </form>
+{% endif %}
 {% endblock %}

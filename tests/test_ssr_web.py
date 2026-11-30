@@ -16,6 +16,7 @@
 import asyncio
 import sys
 import urllib.parse
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -146,7 +147,7 @@ async def run_tests():
         "/bookings/calendar",
         data={
             "room_id": 1,
-            "booking_date": "2026-11-28",
+            "booking_date": (date.today() + timedelta(days=2)).isoformat(),
             "start_time": "14:00",
             "end_time": "16:00",
             "purpose": "SSR E2E Test Meeting",
