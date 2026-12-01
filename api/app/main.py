@@ -10,9 +10,15 @@ from .db import connect
 from .security import hash_password, matches, token_hash
 from .auth import access_token, admin, bearer, current_user
 from .routers.scheduling import router as scheduling_router
+from .routers.scheduling_pages import router as scheduling_pages_router
 
 app = FastAPI(title="1151 SE 共用帳號與空間")
-app.include_router(scheduling_router)
+# FastAPI 0.165 keeps included routers lazy; include their routes eagerly so
+# they are available to this app and its generated OpenAPI schema.
+for route in scheduling_router.routes:
+    app.router.routes.append(route)
+for route in scheduling_pages_router.routes:
+    app.router.routes.append(route)
 public_fields = "user_id, username, role, approval_status"
 dummy_hash = hash_password(secrets.token_urlsafe(32))
 

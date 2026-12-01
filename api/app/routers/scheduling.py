@@ -51,25 +51,10 @@ def update_course(course_id: int, data: CourseInput, user=Depends(current_user))
     with connect() as db:
         store.scheduling_lock(db)
         old = store.get_course(db, course_id, user, active=True)
-        teacher_id = data.teacher_id or old['teacher_id']
-        if teacher_id != old['teacher_id'] and user['role'] != 'admin':
-            raise HTTPException(403, '只有管理員可以重新指派老師')
-        store.teacher(db, teacher_id)
-        if teacher_id != old['teacher_id']:
-            from ..services.availability import ensure_available, series_events
-            all_rows = db.execute('SELECT * FROM schedule_series WHERE course_id=%s', (course_id,)).fetchall()
-            for row in all_rows:
-                store.require_upcoming(series_events(db,row))
-            rows = [r for r in all_rows if r['active']]
-            extra_rooms = db.execute('SELECT e.room_id FROM schedule_exceptions e JOIN schedule_series s USING(series_id) '
-                                    'WHERE s.course_id=%s',(course_id,)).fetchall()
-            store.lock_resources(db, [teacher_id, old['teacher_id']], [r['room_id'] for r in rows+extra_rooms])
-            for row in rows:
-                proposed = dict(row, teacher_id=teacher_id)
-                ensure_available(db, series_events(db, proposed), exclude_series=row['series_id'], exclude_course=course_id)
-            db.execute('UPDATE schedule_series SET teacher_id=%s,version=version+1 WHERE course_id=%s AND active', (teacher_id,course_id))
-        return db.execute('UPDATE courses SET title=%s,teacher_id=%s WHERE course_id=%s RETURNING *',
-                          (data.title, teacher_id, course_id)).fetchone()
+        if data.teacher_id is not None and data.teacher_id != old['teacher_id']:
+            raise HTTPException(409, '課程建立後不能更改指派老師；請新增課程並在建立時指派老師')
+        return db.execute('UPDATE courses SET title=%s WHERE course_id=%s RETURNING *',
+                          (data.title, course_id)).fetchone()
 
 
 @router.delete('/courses/{course_id}')
@@ -100,6 +85,13 @@ def create_preference(course_id: int, data: SlotInput, user=Depends(current_user
         store.scheduling_lock(db)
         store.get_course(db,course_id,user,active=True)
         store.room(db,data.room_id)
+        duplicate = db.execute(
+            'SELECT preference_id FROM schedule_preferences WHERE course_id=%s AND room_id=%s '
+            'AND start_date=%s AND end_date=%s AND weekday=%s AND start_time=%s AND end_time=%s',
+            (course_id,data.room_id,data.start_date,data.end_date,data.weekday,data.start_time,data.end_time),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(409,'完全相同的志願已存在，請修改或刪除原志願')
         return store.insert_slot(db,'schedule_preferences',course_id,data.model_dump())
 
 
