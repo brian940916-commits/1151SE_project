@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ room.room_code }} 360° 全景</title>
+  <link rel="stylesheet" href="/static/panoramas/vendor/pannellum.css">
+  <style>html, body, #panorama { height: 100%; margin: 0; }</style>
+</head>
+<body>
+  <main id="panorama" data-photo="/spaces/{{ room.room_id }}/photos/panorama" aria-label="{{ room.room_code }} 360° 全景">正在載入全景…</main>
+  <script src="/static/panoramas/vendor/pannellum.js"></script>
+  <script>
+    const element = document.getElementById("panorama");
+    element.textContent = "";
+    pannellum.viewer(element, {type: "equirectangular", panorama: element.dataset.photo, autoLoad: true});
+  </script>
+</body>
+</html>

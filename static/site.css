@@ -41,3 +41,23 @@ button { padding: .35rem .9rem; cursor: pointer; }
 .photo-editor label, .photo-editor input { display: block; max-width: 100%; margin: .5rem 0; }
 .photo-editor form { margin: 1rem 0; }
 @media (max-width: 42rem) { .room-detail { grid-template-columns: 1fr; gap: 0; } }
+.floor-switch { margin: .75rem 0 1.25rem; }
+.floor-switch summary { width: fit-content; cursor: pointer; color: #145c55; font-weight: 650; padding: .4rem 0; }
+.floor-switch:not([open]) summary span:last-child, .floor-switch[open] summary span:first-child, .floor-switch[open] + .room-grid { display: none; }
+.floor-map { border: 1px solid #c7d8d4; border-radius: .65rem; overflow: hidden; }
+.map-heading { display: flex; justify-content: space-between; align-items: center; padding: .65rem 1rem; background: #eef5f2; }
+.map-heading strong { font-size: 1.35rem; } .map-heading span { font-size: .95rem; }
+.map-scroll { overflow-x: auto; }
+.map-scroll svg { display: block; width: 100%; min-width: 44rem; }
+.map-hall { stroke: #eef0ed; }
+.map-block rect { fill: #e4e8e6; }
+.map-block text { fill: #334840; font: 600 13px system-ui, sans-serif; pointer-events: none; }
+.map-block text.small, .map-block text.sub { font-size: 9px; }
+.map-block.open rect { fill: #f1f2e2; }
+.map-block.stairs rect { fill: #c5d5e2; }
+.map-block.entry rect { fill: #e8dec7; }
+.map-block.linked rect { fill: #d5eee5; stroke: #397e70; }
+.map-block.linked text { fill: #154f43; font-weight: bold; }
+.map-scroll a:hover rect, .map-scroll a:focus-visible rect { fill: #ffe5bf; stroke: #a0520d; stroke-width: 3; }
+.map-note { margin: 0; padding: .5rem 1rem; color: #435c54; font-size: .85rem; }
+.pano-preview { border: 0; width: 100%; aspect-ratio: 2 / 1; }

@@ -6,12 +6,12 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ..auth import admin
 from ..db import connect
-from ..pages import page, redirect, verify_form
+from ..pages import page, redirect, templates, verify_form
 from .spaces import get_room
 
 router = APIRouter(include_in_schema=False)
-PhotoKind = Literal["cover", "interior"]
-photo_fields = {"cover": "cover_url", "interior": "photo_url"}
+PhotoKind = Literal["cover", "interior", "panorama"]
+photo_fields = {"cover": "cover_url", "interior": "photo_url", "panorama": "panorama_embed_url"}
 max_bytes = 10 * 1024 * 1024
 
 
@@ -23,8 +23,10 @@ def encode_photo(upload: UploadFile, kind: PhotoKind) -> bytes:
         with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
             if image.width * image.height > 32_000_000:
                 raise HTTPException(422, "照片解析度過高，請縮小後再上傳。")
-            size = 960 if kind == "cover" else 1920
+            size = {"cover": 960, "interior": 1920, "panorama": 8192}[kind]
             photo = ImageOps.exif_transpose(image)
+            if kind == "panorama" and photo.width != 2 * photo.height:
+                raise HTTPException(422, "請上傳寬高比為 2:1 的完整 360° 等距柱狀全景照片。")
             photo.thumbnail((size, size), Image.Resampling.LANCZOS)
             output = BytesIO()
             photo.convert("RGB").save(output, "WEBP", quality=85)
@@ -49,6 +51,14 @@ def edit_photos(request: Request, room_id: int, user=Depends(admin)):
     return page(request, "spaces/photos.html", user=user, room=get_room(room_id))
 
 
+@router.get("/spaces/{room_id}/panorama")
+def panorama_viewer(request: Request, room_id: int):
+    room = get_room(room_id)
+    if room["panorama_embed_url"] != f"/spaces/{room_id}/panorama":
+        raise HTTPException(404, "這間教室尚無上傳的全景照片。")
+    return templates.TemplateResponse(request=request, name="spaces/panorama.html", context={"room": room})
+
+
 def save_photo(room_id: int, kind: PhotoKind, data: bytes | None):
     field = photo_fields[kind]
     with connect() as db:
@@ -62,6 +72,8 @@ def save_photo(room_id: int, kind: PhotoKind, data: bytes | None):
                        "ON CONFLICT (room_id,kind) DO UPDATE SET image_data=EXCLUDED.image_data",
                        (room_id, kind, data))
             url = f"/spaces/{room_id}/photos/{kind}"
+            if kind == "panorama":
+                url = f"/spaces/{room_id}/panorama"
         db.execute(f"INSERT INTO room_profiles (room_id,{field}) VALUES (%s,%s) "
                    f"ON CONFLICT (room_id) DO UPDATE SET {field}=EXCLUDED.{field}", (room_id, url))
 

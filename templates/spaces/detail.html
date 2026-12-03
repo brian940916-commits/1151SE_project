@@ -8,9 +8,11 @@
 <div class="room-detail">
   <section class="room-media" aria-label="教室影像">
     {% if room.panorama_embed_url %}
-    <h2>360° 教室實景</h2>
-    <iframe src="{{ room.panorama_embed_url }}" title="{{ room.room_code }} 360° 實景" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    <h2>360° 全景導覽</h2>
+    <iframe src="{{ room.panorama_embed_url }}" title="{{ room.room_code }} 360° 全景導覽" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    {% if room.panorama_embed_url.startswith('https://') %}
     <a href="{{ room.panorama_embed_url }}">獨立開啟全景導覽</a>
+    {% endif %}
     {% else %}
     <h2>教室照片</h2>
     {% if room.photo_url or room.cover_url %}
