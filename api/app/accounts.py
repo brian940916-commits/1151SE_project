@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .db import connect
 from .security import hash_password, matches, token_hash
@@ -24,6 +24,27 @@ class Credentials(BaseModel):
 
 class Registration(Credentials):
     role: Literal["student", "teacher"] = "student"
+    confirm_password: str | None = None
+
+    @model_validator(mode="after")
+    def validate_passwords(self):
+        if self.confirm_password is not None and self.confirm_password != self.password:
+            raise ValueError("密碼與確認密碼不相符")
+        return self
+
+
+class ChangePassword(BaseModel):
+    old_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_change(self):
+        if self.new_password != self.confirm_password:
+            raise ValueError("新密碼與確認新密碼不一致")
+        if self.old_password == self.new_password:
+            raise ValueError("新密碼不可與目前密碼相同")
+        return self
 
 
 class Decision(BaseModel):
@@ -59,6 +80,25 @@ def login(data: Credentials):
             (token_hash(token), user["user_id"]),
         )
         return {"access_token": token, "token_type": "bearer"}
+
+
+def change_user_password(data: ChangePassword, user: dict, keep_token: str | None = None):
+    with connect() as db:
+        user_row = db.execute("SELECT password_hash FROM users WHERE user_id=%s", (user["user_id"],)).fetchone()
+        if not user_row or not matches(data.old_password, user_row["password_hash"]):
+            raise HTTPException(400, "目前密碼不正確，請重新輸入")
+        db.execute(
+            "UPDATE users SET password_hash=%s WHERE user_id=%s",
+            (hash_password(data.new_password), user["user_id"]),
+        )
+        if keep_token:
+            db.execute(
+                "DELETE FROM auth_sessions WHERE user_id=%s AND token_hash <> %s",
+                (user["user_id"], token_hash(keep_token)),
+            )
+        else:
+            db.execute("DELETE FROM auth_sessions WHERE user_id=%s", (user["user_id"],))
+        return {"message": "密碼已成功修改"}
 
 
 def pending():

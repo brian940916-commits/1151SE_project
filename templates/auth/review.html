@@ -6,8 +6,8 @@
   <form class="review" action="/admin/users/{{ person.user_id }}/review" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <strong>{{ person.username }}</strong>（老師）
-    <button name="decision" value="approved">核准</button>
-    <button name="decision" value="rejected">退件</button>
+    <button name="decision" value="approved" class="btn-approve">核准</button>
+    <button name="decision" value="rejected" class="danger">退件</button>
   </form>
 {% else %}
   <p>目前沒有待審申請。</p>

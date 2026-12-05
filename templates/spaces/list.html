@@ -27,4 +27,35 @@
 </section>
 {% endfor %}
 <p class="photo-credit"><a href="https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom">校方照片來源</a></p>
+
+{% if user and user.role == 'admin' %}
+<hr class="section-divider">
+<section aria-label="新增空間教室">
+  <h2>新增空間教室（管理員功能）</h2>
+  <form class="account admin-card-form" method="post" action="/admin/rooms">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>教室房號 <small>唯一代碼，例：管501、管B12</small>
+      <input name="room_code" placeholder="例：管501" required>
+    </label>
+    <label>空間名稱
+      <input name="name" placeholder="例：一般教室、個案研討室" required>
+    </label>
+    <label>所在樓層
+      <select name="floor" required>
+        {% for f in ['B1','1','2','3','4','5'] %}
+          <option value="{{ f }}">{{ f }} 樓</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>容納人數（容量） <small>待確認可留白</small>
+      <input type="number" name="capacity" min="1" max="1000" placeholder="例：50">
+    </label>
+    <div class="checkbox-group">
+      <label class="checkbox-option"><input type="checkbox" name="is_bookable" value="true" checked> 開放預約借用</label>
+      <label class="checkbox-option"><input type="checkbox" name="is_schedulable" value="true" checked> 開放排課使用</label>
+    </div>
+    <button type="submit">確認新增空間教室</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}
