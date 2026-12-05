@@ -1,14 +1,20 @@
 {% extends "base.html" %}
+{% from "spaces/floor_map.html" import floor_map %}
+{% set levels = {'B1':'地下一樓', '1':'一樓', '2':'二樓', '3':'三樓', '4':'四樓', '5':'五樓'} %}
 {% block title %}管院教室清單{% endblock %}
 {% block content %}
 <h1>管院教室清單</h1>
 <p>共 {{ count }} 筆。借用及排課資格待確認。</p>
 <nav class="floor-links" aria-label="跳至樓層">
-  {% for floor in floors %}<a href="#floor-{{ floor }}">{{ floor }} 樓</a>{% endfor %}
+  {% for floor in levels %}<a href="#floor-{{ floor }}">{{ floor }} 樓</a>{% endfor %}
 </nav>
-{% for floor, rooms in floors.items() %}
+{% for floor, name in levels.items() %}
+{% set rooms = floors.get(floor, []) %}
 <section id="floor-{{ floor }}" class="floor-section">
   <h2>{{ floor }} 樓</h2>
+  <details class="floor-switch"><summary><span>查看{{ name }}平面圖</span><span>{% if rooms %}返回{{ name }}教室清單{% else %}收合{{ name }}平面圖{% endif %}</span></summary>
+    {{ floor_map(floor, name, rooms) }}
+  </details>
   <div class="room-grid">
     {% for room in rooms %}
     <a class="room-card" href="{{ url_for('room_detail', room_id=room.room_id) }}">
@@ -21,4 +27,35 @@
 </section>
 {% endfor %}
 <p class="photo-credit"><a href="https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom">校方照片來源</a></p>
+
+{% if user and user.role == 'admin' %}
+<hr class="section-divider">
+<section aria-label="新增空間教室">
+  <h2>新增空間教室（管理員功能）</h2>
+  <form class="account admin-card-form" method="post" action="/admin/rooms">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>教室房號 <small>唯一代碼，例：管501、管B12</small>
+      <input name="room_code" placeholder="例：管501" required>
+    </label>
+    <label>空間名稱
+      <input name="name" placeholder="例：一般教室、個案研討室" required>
+    </label>
+    <label>所在樓層
+      <select name="floor" required>
+        {% for f in ['B1','1','2','3','4','5'] %}
+          <option value="{{ f }}">{{ f }} 樓</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>容納人數（容量） <small>待確認可留白</small>
+      <input type="number" name="capacity" min="1" max="1000" placeholder="例：50">
+    </label>
+    <div class="checkbox-group">
+      <label class="checkbox-option"><input type="checkbox" name="is_bookable" value="true" checked> 開放預約借用</label>
+      <label class="checkbox-option"><input type="checkbox" name="is_schedulable" value="true" checked> 開放排課使用</label>
+    </div>
+    <button type="submit">確認新增空間教室</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,24 @@
+{% macro floor_map(floor, name, rooms) %}
+{% import 'spaces/plans/' ~ floor ~ '.html' as plan %}
+{% set entries = {} %}
+{% for r in rooms %}{% set _ = entries.update({r.room_code:r}) %}{% endfor %}
+<div class="floor-map">
+  <div class="map-heading"><strong>{{ floor if floor == 'B1' else floor ~ 'F' }} <span>樓層導覽</span></strong><span>↑ 北</span></div>
+  <div class="map-scroll" tabindex="0" aria-label="{{ name }}平面圖，小螢幕可左右滑動">
+  <svg viewBox="{{ plan.viewbox }}" role="group" aria-label="管理學院{{ name }}平面圖">
+    <path class="map-hall" d="{{ plan.hall }}" fill="none" stroke-width="20"/>
+    {% for x,y,w,h,num,label,kind in plan.blocks %}
+      {% set code='管' ~ num %}{% set room=entries.get(code) %}
+      {% if room %}<a href="/spaces/{{ room.room_id }}" aria-label="{{ code }} {{ room.name }}">{% endif %}
+      <g transform="translate({{ x }},{{ y }})" class="map-block {{ kind }}{% if room %} linked{% endif %}">
+        <title>{{ num }} {{ label }}{% if room %} · {{ room.name }}{% endif %}</title>
+        <rect width="{{ w }}" height="{{ h }}" rx="4"/>
+        <text x="{{ w/2 }}" y="{{ h/2 }}" dominant-baseline="central" text-anchor="middle" {% if w < 45 or num|length > 6 or (not num and label|length > 5) %}class="small"{% endif %}>{{ num|replace('・', '／') or label }}</text>
+        {% if num and w >= 55 and h >= 40 %}<text class="sub" x="{{ w/2 }}" y="{{ h/2+17 }}" text-anchor="middle">{{ label|truncate(([((w-6)/10)|int, 1]|max), true, '…', 0) }}</text>{% endif %}
+      </g>
+      {% if room %}</a>{% endif %}
+    {% endfor %}
+  </svg></div>
+  <p class="map-note">{% if rooms %}點選綠色房號查看教室{% else %}本層以教師研究室為主{% endif %} · 位置依暨大管理學院{{ name }}平面圖繪製</p>
+</div>
+{% endmacro %}

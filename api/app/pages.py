@@ -15,9 +15,18 @@ notices = {
     "login": "登入成功。",
     "logout": "已登出。",
     "reviewed": "已處理申請。",
+    "password-changed": "密碼已成功修改！",
     "photo-updated": "已更新照片。",
     "room-updated": "已儲存教室資料。",
+    "room-created": "已成功新增空間教室！",
     "photo-removed": "已移除照片。",
+    "booking-created": "借用申請已成功送出，請等待管理員審核。",
+    "booking-approved": "已核准借用申請。",
+    "booking-rejected": "已退件該借用申請。",
+    "booking-checked-out": "已完成借出領用登記。",
+    "booking-returned": "已確認歸還完成。",
+    "item-created": "已成功新增租借物品！",
+    "item-updated": "物品庫存總量已成功更新！",
 }
 
 
@@ -32,14 +41,31 @@ def cookie_options(request: Request):
 def page(request: Request, template: str, *, user=None, status=200, **context):
     expired = hasattr(request.state, "user") and user is None and "access_token" in request.cookies
     csrf = request.cookies.get("csrf_token") or secrets.token_urlsafe(32)
+    notice_key = request.query_params.get("notice")
+    msg = context.pop("message", None)
+    if msg is None:
+        if expired:
+            msg = "登入已過期，請重新登入。"
+        elif notice_key in notices:
+            msg = notices[notice_key]
+        else:
+            msg = request.query_params.get("message")
+    err = context.pop("error", None)
+    if err is None:
+        err = request.query_params.get("error")
+
     response = templates.TemplateResponse(
-        request=request, name=template,
+        request=request,
+        name=template,
         context={
-            "user": user, "csrf": csrf,
-            "message": "登入已過期，請重新登入。" if expired else notices.get(request.query_params.get("notice")),
+            "user": user,
+            "csrf": csrf,
+            "message": msg,
+            "error": err,
             **context,
         },
-        status_code=status, headers={"Cache-Control": "no-store"},
+        status_code=status,
+        headers={"Cache-Control": "no-store"},
     )
     if "csrf_token" not in request.cookies:
         response.set_cookie("csrf_token", csrf, **cookie_options(request))

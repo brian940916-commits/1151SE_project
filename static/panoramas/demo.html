@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>360° 操作示範｜Jordan Pond</title>
+  <link rel="stylesheet" href="vendor/pannellum.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body, main, #panorama { height: 100%; margin: 0; }
+    body { font: .875rem/1.5 system-ui, sans-serif; color: #183337; }
+    details { position: absolute; right: .5rem; bottom: .5rem; z-index: 2; }
+    summary { display: grid; place-items: center; margin-left: auto; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: #fffffff0; cursor: pointer; font: bold 1rem Georgia, serif; }
+    summary::-webkit-details-marker { display: none; }
+    details p { margin: .25rem 0 0; padding: .4rem .65rem; background: white; border-radius: .35rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="panorama" aria-label="Jordan Pond 互動全景">正在載入檢視器…</div>
+    <details>
+      <summary aria-label="照片資訊" title="照片資訊">i</summary>
+      <p>Jordan Pond 示範湖景 · 攝影 Matthew Petroff<br>
+        授權 CC BY-SA 3.0
+      </p>
+    </details>
+  </main>
+  <script src="vendor/pannellum.js"></script>
+  <script>
+    const container = document.getElementById("panorama");
+    if (window.pannellum) {
+      container.textContent = "";
+      pannellum.viewer("panorama", {
+        type: "equirectangular",
+        panorama: "jordan-pond.jpg",
+        autoLoad: true
+      });
+    } else {
+      container.textContent = "無法載入全景檢視器，請重新整理後再試一次。";
+    }
+  </script>
+</body>
+</html>

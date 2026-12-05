@@ -23,6 +23,16 @@ def me(user=Depends(current_user)):
     return user
 
 
+@api.post("/auth/change-password")
+def change_password(
+    data: accounts.ChangePassword,
+    request: Request = None,
+    user=Depends(current_user),
+):
+    keep_token = request.cookies.get("access_token") if request is not None else None
+    return accounts.change_user_password(data, user, keep_token=keep_token)
+
+
 @api.post("/auth/logout", status_code=204)
 def api_logout(request: Request, token=Depends(session_token)):
     revoke(token)
@@ -34,37 +44,50 @@ def api_logout(request: Request, token=Depends(session_token)):
 
 @web.get("/auth/register")
 def register_page(request: Request, user=Depends(optional_user)):
+    if user:
+        return redirect("/spaces")
     return page(request, "auth/register.html", user=user)
 
 
 @web.post("/auth/register", dependencies=[Depends(verify_form)])
-def register_form(request: Request, username: Annotated[str, Form()] = "",
-                  password: Annotated[str, Form()] = "", confirm_password: Annotated[str, Form()] = "",
-                  role: Annotated[str, Form()] = "",
-                  user=Depends(optional_user)):
+def register_form(
+    request: Request,
+    username: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    confirm_password: Annotated[str, Form()] = "",
+    role: Annotated[str, Form()] = "student",
+    user=Depends(optional_user),
+):
     try:
         if not confirm_password:
             raise HTTPException(422, "請再次輸入密碼。")
         if password != confirm_password:
             raise HTTPException(422, "兩次輸入的密碼不一致，請重新輸入。")
-        account = accounts.register(accounts.Registration(username=username, password=password, role=role))
+        account = accounts.register(
+            accounts.Registration(username=username, password=password, confirm_password=confirm_password, role=role)
+        )
     except (ValidationError, HTTPException) as exc:
         error = exc.detail if isinstance(exc, HTTPException) else "請確認帳號、密碼長度與申請身分。"
         status = exc.status_code if isinstance(exc, HTTPException) else 422
-        return page(request, "auth/register.html", user=user, error=error, status=status,
-                    username=username, role=role)
+        return page(request, "auth/register.html", user=user, error=error, status=status, username=username, role=role)
     notice = "registered" if account["approval_status"] == "approved" else "pending"
     return redirect(f"/auth/login?notice={notice}")
 
 
 @web.get("/auth/login")
 def login_page(request: Request, user=Depends(optional_user)):
+    if user:
+        return redirect("/spaces")
     return page(request, "auth/login.html", user=user)
 
 
 @web.post("/auth/login", dependencies=[Depends(verify_form)])
-def login_form(request: Request, username: Annotated[str, Form()] = "",
-               password: Annotated[str, Form()] = "", user=Depends(optional_user)):
+def login_form(
+    request: Request,
+    username: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    user=Depends(optional_user),
+):
     try:
         result = accounts.login(accounts.Credentials(username=username, password=password))
     except (ValidationError, HTTPException) as exc:
@@ -77,6 +100,35 @@ def login_form(request: Request, username: Annotated[str, Form()] = "",
     response.set_cookie("access_token", result["access_token"], max_age=28800, **options)
     response.set_cookie("csrf_token", secrets.token_urlsafe(32), **options)
     return response
+
+
+@web.get("/auth/change-password")
+def change_password_page(request: Request, user=Depends(optional_user)):
+    if not user:
+        return redirect("/auth/login?error=請先登入系統")
+    return page(request, "auth/change_password.html", user=user)
+
+
+@web.post("/auth/change-password", dependencies=[Depends(verify_form)])
+def change_password_form(
+    request: Request,
+    old_password: Annotated[str, Form()] = "",
+    new_password: Annotated[str, Form()] = "",
+    confirm_password: Annotated[str, Form()] = "",
+    user=Depends(current_user),
+):
+    try:
+        data = accounts.ChangePassword(
+            old_password=old_password,
+            new_password=new_password,
+            confirm_password=confirm_password,
+        )
+        accounts.change_user_password(data, user, keep_token=request.cookies.get("access_token"))
+    except (ValidationError, HTTPException) as exc:
+        error = exc.detail if isinstance(exc, HTTPException) else "新密碼格式不符或兩次輸入不一致。"
+        status = exc.status_code if isinstance(exc, HTTPException) else 422
+        return page(request, "auth/change_password.html", user=user, error=error, status=status)
+    return redirect("/spaces?notice=password-changed")
 
 
 @web.post("/auth/logout", dependencies=[Depends(verify_form)])
@@ -94,15 +146,13 @@ def pending_page(request: Request, user=Depends(admin)):
 
 
 @web.post("/admin/users/{user_id}/review", dependencies=[Depends(verify_form)])
-def review_form(request: Request, user_id: int, decision: Annotated[str, Form()] = "",
-                user=Depends(admin)):
+def review_form(request: Request, user_id: int, decision: Annotated[str, Form()] = "", user=Depends(admin)):
     try:
         accounts.review(user_id, accounts.Decision(status=decision))
     except (ValidationError, HTTPException) as exc:
         error = exc.detail if isinstance(exc, HTTPException) else "請選擇核准或退件。"
         status = exc.status_code if isinstance(exc, HTTPException) else 422
-        return page(request, "auth/review.html", user=user, people=accounts.pending(),
-                    error=error, status=status)
+        return page(request, "auth/review.html", user=user, people=accounts.pending(), error=error, status=status)
     return redirect("/admin/users?notice=reviewed")
 
 
