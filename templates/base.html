@@ -4,26 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %}｜管院空間系統</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='img/ncnu-favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='site.css') }}">
 </head>
 <body>
+  <div class="brutal-marquee" aria-hidden="true">★ 115-1 管院空間、借用與排課系統 ★ 教室查詢 × 空間／物品預約 × 志願排課整合平台 ★</div>
   <header><nav aria-label="主選單">
-    <a href="/spaces">管院教室清單</a>
+    <a href="/spaces" class="brand-link"><img src="{{ url_for('static', path='img/ncnu-logo.png') }}" alt="暨大校徽" class="brand-logo" width="32" height="32">管院教室清單</a>
     {% if user %}
-      {% if user.role == 'admin' %}<a href="/admin/users">帳號審核</a>{% endif %}
+      <a href="/bookings/calendar">空間／物品預約</a>
+      <a href="/bookings/history">借用紀錄</a>
+      {% if user.role in ('teacher', 'admin') %}
+        <a href="/scheduling">志願排課</a>
+      {% endif %}
+      {% if user.role == 'admin' %}
+        <a href="/admin/bookings">審核與領還</a>
+        <a href="/admin/items">物品庫存</a>
+        <a href="/admin/users">帳號審核</a>
+      {% endif %}
+      <a href="/auth/change-password">修改密碼</a>
       <span>{{ user.username }}（{{ {'admin':'管理員', 'student':'學生', 'teacher':'老師'}[user.role] }}）</span>
-      <form method="post" action="/auth/logout">
+      <form method="post" action="/auth/logout" class="inline-form">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit">登出</button>
+        <button type="submit" class="secondary">登出</button>
       </form>
     {% else %}
-      <a href="/auth/login">登入</a><a href="/auth/register">註冊</a>
+      <a href="/scheduling">志願排課</a>
+      <a href="/auth/login">登入</a>
+      <a href="/auth/register">註冊</a>
     {% endif %}
   </nav></header>
   <main>
-    {% if message %}<p role="status">{{ message }}</p>{% endif %}
-    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    {% if message %}<p role="status"><strong>{{ message }}</strong></p>{% endif %}
+    {% if error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="{{ url_for('static', path='img/im-crest.png') }}" alt="暨大資管系徽" class="footer-crest" width="55" height="50">
+        <div>
+          <strong class="footer-title">國立暨南國際大學管理學院｜空間與排課整合系統</strong>
+          <p class="footer-sub">NCNU College of Management · 教室查詢 × 空間與物品借用 × 志願排課</p>
+        </div>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

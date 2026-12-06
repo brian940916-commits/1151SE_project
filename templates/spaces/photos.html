@@ -5,10 +5,12 @@
 <h1>{{ room.room_code }} 照片管理</h1>
 <p>可上傳 JPG、PNG 或 WebP，每張最多 10 MB。</p>
 <div class="photo-editor">
-{% for kind, title, url in [('cover', '清單封面', room.cover_url), ('interior', '教室詳情照片', room.photo_url)] %}
+{% for kind, title, url in [('cover', '清單封面（門口照）', room.cover_url), ('interior', '教室內部照片', room.photo_url), ('panorama', '360° 全景照片', room.panorama_embed_url)] %}
   <section>
     <h2>{{ title }}</h2>
-    {% if url %}<img src="{{ url }}" alt="現有{{ title }}" referrerpolicy="no-referrer">{% else %}<p>尚未設定照片。</p>{% endif %}
+    {% if kind == 'panorama' %}<p>請選擇 2:1 的完整全景照片，例如 6000 × 3000。</p>{% endif %}
+    {% if url and kind == 'panorama' %}<iframe class="pano-preview" title="目前的全景" src="{{ url }}" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe>
+    {% elif url %}<img src="{{ url }}" alt="現有{{ title }}" referrerpolicy="no-referrer">{% else %}<p>尚未設定照片。</p>{% endif %}
     <form method="post" action="/admin/spaces/{{ room.room_id }}/photos/{{ kind }}" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>選擇{{ title }} <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>

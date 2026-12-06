@@ -1,3 +1,4 @@
+"""Shared authentication, CSRF protection, and role dependencies."""
 import secrets
 
 from fastapi import Depends, HTTPException, Request
@@ -16,28 +17,38 @@ def check_csrf(request: Request, submitted: str):
 
 
 def session_token(request: Request, auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    if auth:
-        return auth.credentials
+    if "authorization" in request.headers:
+        return auth.credentials if auth else None
     token = request.cookies.get("access_token")
     if token and request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        check_csrf(request, request.headers.get("X-CSRF-Token", ""))
+        if request.url.path != "/api/auth/logout" or "csrf_token" in request.cookies:
+            check_csrf(request, request.headers.get("X-CSRF-Token", ""))
     return token
 
 
+def get_user_by_token(token: str | None) -> dict | None:
+    if not token:
+        return None
+    with connect() as db:
+        return db.execute(
+            "SELECT u.user_id, username, role, approval_status FROM users u "
+            "JOIN auth_sessions s USING (user_id) WHERE token_hash=%s "
+            "AND expires_at > now() AND approval_status='approved'",
+            (token_hash(token),),
+        ).fetchone()
+
+
 def optional_user(request: Request, token: str | None = Depends(session_token)):
-    request.state.user = None
-    if token:
-        with connect() as db:
-            request.state.user = db.execute(
-                "SELECT u.user_id, username, role, approval_status FROM users u "
-                "JOIN auth_sessions s USING (user_id) WHERE token_hash=%s "
-                "AND expires_at > now() AND approval_status='approved'",
-                (token_hash(token),),
-            ).fetchone()
+    request.state.user = get_user_by_token(token)
     return request.state.user
 
 
 def current_user(user=Depends(optional_user)):
+    if isinstance(user, HTTPAuthorizationCredentials):
+        found = get_user_by_token(user.credentials)
+        if found:
+            return found
+        raise HTTPException(401, "請先登入或重新登入")
     if user is None:
         raise HTTPException(401, "請先登入或重新登入")
     return user
