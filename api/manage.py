@@ -9,13 +9,27 @@ from app.db import ROOT, connect
 from app.security import hash_password
 
 
+def _to_psycopg_url(url: str) -> str:
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql://" + url[len("postgresql+psycopg://") :]
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://") :]
+    return url
+
+
 def ensure_database():
-    url = os.environ.get("DATABASE_URL", "")
+    url = _to_psycopg_url(os.environ.get("DATABASE_URL", ""))
     if not url:
         return
     parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
     dbname = parsed.path.lstrip("/")
     if not dbname:
+        return
+    # Cloud / Neon databases are pre-provisioned; just verify connectivity.
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        with psycopg.connect(url, connect_timeout=10):
+            pass
         return
     postgres_url = urllib.parse.urlunparse(parsed._replace(path="/postgres"))
     try:

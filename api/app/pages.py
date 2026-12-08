@@ -35,7 +35,11 @@ def verify_form(request: Request, csrf: Annotated[str, Form()] = ""):
 
 
 def cookie_options(request: Request):
-    return {"httponly": True, "samesite": "lax", "secure": request.url.scheme == "https"}
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto") == "https"
+    )
+    return {"httponly": True, "samesite": "lax", "secure": is_https}
 
 
 def page(request: Request, template: str, *, user=None, status=200, **context):

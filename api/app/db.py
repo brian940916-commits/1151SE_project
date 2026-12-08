@@ -12,15 +12,29 @@ load_dotenv(ROOT / ".env")
 _engines = {}
 
 
+def _normalize_sqlalchemy_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def get_engine():
-    url = os.environ["DATABASE_URL"]
+    raw_url = os.environ["DATABASE_URL"]
+    url = _normalize_sqlalchemy_url(raw_url)
     eng = _engines.get(url)
     if eng is None:
+        connect_args = {"connect_timeout": 10}
+        if "-pooler" in raw_url or "neon.tech" in raw_url:
+            connect_args["prepare_threshold"] = None
         eng = create_engine(
             url,
-            pool_size=10,
+            pool_size=5,
             max_overflow=5,
             pool_pre_ping=True,
+            pool_recycle=300,
+            connect_args=connect_args,
         )
         _engines[url] = eng
     return eng

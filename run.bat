@@ -5,25 +5,31 @@ echo ========================================================
 echo  1151 SE Project - Service Launcher (Pure Python Full-Stack)
 echo ========================================================
 
-:: 1. Check PostgreSQL service
-echo [1/3] Checking PostgreSQL service status...
-sc query postgresql-x64-17 2>nul | find "RUNNING" >nul
-if %ERRORLEVEL% equ 0 (
-    echo   [OK] PostgreSQL service postgresql-x64-17 is running.
-) else (
-    echo   [INFO] Trying to start postgresql-x64-17 service...
-    net start postgresql-x64-17 2>nul
-    if %ERRORLEVEL% neq 0 (
-        echo   [NOTE] If PostgreSQL runs under another service name, please ensure it is running.
-    )
-)
-
-:: 2. Check .env file
+:: 1. Check .env file
 if not exist ".env" (
     echo   [WARNING] .env file not found!
     echo             Please configure DATABASE_URL in .env before continuing.
     pause
     exit /b 1
+)
+
+:: 2. Check PostgreSQL service (skip when using Neon / remote PostgreSQL)
+echo [1/3] Checking database mode...
+findstr /I "127.0.0.1 localhost" ".env" | findstr /I "DATABASE_URL" >nul
+if %ERRORLEVEL% equ 0 (
+    echo   [INFO] Local PostgreSQL detected. Checking postgresql-x64-17 service...
+    sc query postgresql-x64-17 2>nul | find "RUNNING" >nul
+    if %ERRORLEVEL% equ 0 (
+        echo   [OK] PostgreSQL service postgresql-x64-17 is running.
+    ) else (
+        echo   [INFO] Trying to start postgresql-x64-17 service...
+        net start postgresql-x64-17 2>nul
+        if %ERRORLEVEL% neq 0 (
+            echo   [NOTE] If PostgreSQL runs under another service name, please ensure it is running.
+        )
+    )
+) else (
+    echo   [OK] Remote PostgreSQL (Neon) configured in .env; skipping local service check.
 )
 
 :: Locate Python command
