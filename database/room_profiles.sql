@@ -1,8 +1,8 @@
 -- 國企系各教室頁列於 source_url。管350管理單位另依該系「管院教室借用方法」。
--- 封面連回校方影像。全景網址由取得實拍導覽後另行設定。
+-- 封面連回校方影像。各教室先共用示範全景，日後可逐間上傳實拍照片。
 INSERT INTO room_profiles (room_id, managing_office, key_instructions, equipment, cover_url, photo_url, source_url, panorama_embed_url)
 SELECT r.room_id, p.office, p.key_info, p.equipment, p.cover, p.photo, p.source,
-       CASE WHEN p.code='管241' THEN '/static/panoramas/demo.html' END
+       '/static/panoramas/demo.html'
 FROM (VALUES
     ('管457', '管理學院辦公室', '請至管理學院辦公室借鑰匙。',
      ARRAY['投影機', '投影螢幕', '無線網路', '白板', '冷氣', '電扇', '有線麥克風'],
