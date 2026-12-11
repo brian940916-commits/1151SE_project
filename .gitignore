@@ -1,4 +1,5 @@
 .env
+/README.demo.local.md
 .venv/
 __pycache__/
 *.log
