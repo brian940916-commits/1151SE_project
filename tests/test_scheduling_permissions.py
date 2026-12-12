@@ -93,3 +93,24 @@ def test_invalid_weekday_near_max_date_is_validation_error(api):
                       json=slot(start_date='9999-12-31',end_date='9999-12-31',weekday=0))
     assert response.status_code==422
 
+
+def test_calendar_layers_and_admin_delete_series(api):
+    t1,t2,admin=headers(api),headers(api,'teacher2'),headers(api,'admin1')
+    c1,c2=course(api,t1),course(api,t2)
+    p1=api.post(f'/api/scheduling/courses/{c1}/preferences',json=slot(),headers=t1).json()['preference_id']
+    api.post(f'/api/scheduling/courses/{c2}/preferences',json=slot(room_id=2),headers=t2)
+
+    cal_t1=api.get('/api/scheduling/calendar?week_start=2027-02-01',headers=t1).json()
+    assert len(cal_t1['preferences'])==1 and cal_t1['preferences'][0]['course_id']==c1
+    cal_admin=api.get('/api/scheduling/calendar?week_start=2027-02-01',headers=admin).json()
+    assert len(cal_admin['preferences'])==2
+
+    sid=api.post(f'/api/scheduling/courses/{c1}/preferences/{p1}/confirm',headers=admin).json()['series_id']
+    events=api.get('/api/scheduling/calendar?week_start=2027-02-01',headers=t1).json()['events']
+    assert len(events)==1 and events[0]['teacher_username']=='teacher1'
+
+    assert api.delete(f'/api/scheduling/series/{sid}',headers=t1).status_code==403
+    res=api.delete(f'/api/scheduling/series/{sid}',headers=admin)
+    assert res.status_code==200 and res.json()['action']=='deactivated'
+    assert api.get('/api/scheduling/calendar?week_start=2027-02-01',headers=admin).json()['events']==[]
+

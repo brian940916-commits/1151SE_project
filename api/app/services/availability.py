@@ -34,7 +34,9 @@ def series_events(db, series, start_date=date.min, end_date=date.max, exceptions
 def calendar_events(db, start_date, end_date, exclude_series=None, exclude_course=None):
     # Also fetch moved-in exceptions whose origin series is outside this week.
     rows = db.execute(
-        "SELECT s.*,c.title FROM schedule_series s JOIN courses c USING(course_id) "
+        "SELECT s.*, c.title, u.username AS teacher_username "
+        "FROM schedule_series s JOIN courses c USING(course_id) "
+        "JOIN users u ON s.teacher_id = u.user_id "
         "WHERE s.active AND c.active ORDER BY series_id"
     ).fetchall()
     exceptions = db.execute("SELECT * FROM schedule_exceptions").fetchall()

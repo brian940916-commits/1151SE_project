@@ -22,9 +22,15 @@ def courses(user=Depends(current_user)):
     store.require_staff(user)
     with connect() as db:
         if user['role'] == 'admin':
-            return db.execute('SELECT * FROM courses ORDER BY course_id').fetchall()
-        return db.execute('SELECT * FROM courses WHERE teacher_id=%s ORDER BY course_id',
-                          (user['user_id'],)).fetchall()
+            return db.execute(
+                'SELECT c.*, u.username AS teacher_username FROM courses c '
+                'JOIN users u ON c.teacher_id = u.user_id ORDER BY c.course_id'
+            ).fetchall()
+        return db.execute(
+            'SELECT c.*, u.username AS teacher_username FROM courses c '
+            'JOIN users u ON c.teacher_id = u.user_id WHERE c.teacher_id=%s ORDER BY c.course_id',
+            (user['user_id'],),
+        ).fetchall()
 
 
 @router.post('/courses', status_code=201)
@@ -127,6 +133,7 @@ def calendar(week_start: date, user=Depends(current_user)):
     if week_start > date.max-timedelta(days=6):
         raise HTTPException(422,'週查詢超過日期範圍')
     from ..services.availability import booking_events_for_range, calendar_events
+    from ..services.scheduling_time import occurrences
     week_end = week_start + timedelta(days=6)
     with connect() as db:
         db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
@@ -144,9 +151,43 @@ def calendar(week_start: date, user=Depends(current_user)):
             }
             for b in booking_rows
         ]
+        pref_query = (
+            'SELECT p.*, c.title, c.teacher_id, u.username AS teacher_username '
+            'FROM schedule_preferences p '
+            'JOIN courses c USING(course_id) '
+            'JOIN users u ON c.teacher_id = u.user_id '
+            'WHERE c.active'
+        )
+        pref_params: tuple = ()
+        if user['role'] != 'admin':
+            pref_query += ' AND c.teacher_id=%s'
+            pref_params = (user['user_id'],)
+        pref_query += ' ORDER BY p.preference_id'
+        pref_rows = db.execute(pref_query, pref_params).fetchall()
+        pref_events = []
+        for row in pref_rows:
+            pref_events.extend(occurrences(dict(row, series_id=row['preference_id']), [], week_start, week_end))
+
+        chg_query = (
+            "SELECT r.*, s.course_id, c.title, c.teacher_id, u.username AS teacher_username "
+            "FROM schedule_change_requests r "
+            "JOIN schedule_series s USING(series_id) "
+            "JOIN courses c USING(course_id) "
+            "JOIN users u ON c.teacher_id = u.user_id "
+            "WHERE r.status='pending' AND s.active AND c.active"
+        )
+        chg_params: tuple = ()
+        if user['role'] != 'admin':
+            chg_query += ' AND c.teacher_id=%s'
+            chg_params = (user['user_id'],)
+        chg_query += ' ORDER BY r.change_id'
+        pending_changes = db.execute(chg_query, chg_params).fetchall()
+
         return {'week_start':week_start,'timezone':'Asia/Taipei',
                 'events':calendar_events(db,week_start,week_end),
                 'bookings':bookings_formatted,
+                'preferences':pref_events,
+                'pending_changes':pending_changes,
                 'booking_integration':'connected'}
 
 
@@ -162,6 +203,16 @@ def confirm_series(course_id: int, data: SlotInput, user=Depends(admin)):
     with connect() as db:
         store.scheduling_lock(db)
         return _confirm(db,course_id,data,user)
+
+
+@router.delete('/series/{series_id}')
+def delete_series(series_id: int, user=Depends(admin)):
+    with connect() as db:
+        store.scheduling_lock(db)
+        row = store.get_series(db, series_id, user)
+        store.lock_resources(db, [row['teacher_id']], [row['room_id']])
+        db.execute('UPDATE schedule_series SET active=false, version=version+1 WHERE series_id=%s', (series_id,))
+        return {'series_id': series_id, 'course_id': row['course_id'], 'action': 'deactivated'}
 
 
 def _confirm(db,course_id,data,user):

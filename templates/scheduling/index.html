@@ -1,8 +1,17 @@
 {% extends "base.html" %}
-{% block title %}課程排課 - 1151 SE{% endblock %}
+{% block title %}排課與互動課表 - 1151 SE{% endblock %}
 {% block content %}
-<h1>課程排課</h1>
-<p class="muted">老師管理自己的課程與希望時段；管理員確認正式課表並審核調課。</p>
+<section class="sched-hero">
+  <div>
+    <h1>1151 管院互動排課工作台</h1>
+    <p class="muted">左側搜尋課程並拖曳至週課表，或直接拖動／拉長縮短課塊調整時段。老師可自由調整個人志願，對正式課表拖曳則送出調課審核；管理員可自由排定與即時調整全部課表。</p>
+  </div>
+  <div id="heroActions" class="sched-hero-actions hidden">
+    <button id="toggleSidebarBtn" type="button" class="secondary">« 收合選課欄</button>
+    <button id="exportPngBtn" type="button" class="btn-mint">下載圖檔 (PNG)</button>
+    <button id="refreshAllBtn" type="button" class="secondary">重新同步</button>
+  </div>
+</section>
 
 <section id="loginPanel" class="panel">
   <h2>排課身分驗證</h2>
@@ -10,54 +19,245 @@
     <label class="field">帳號<input id="username" name="username" autocomplete="username" required minlength="3" maxlength="40" placeholder="輸入帳號"></label>
     <label id="passwordField" class="field">密碼<input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="輸入密碼"></label>
     <button id="loginButton">登入</button>
-    <button id="logoutButton" type="button" class="secondary hidden">登出</button>
+    <button id="logoutButton" type="button" class="secondary hidden">登出排課介面</button>
   </form>
   <div id="identity" class="muted">若已於全站登入，系統將自動載入工作區；或可在此輸入已核准的老師／管理員帳號登入。</div>
 </section>
 
+<div id="message" class="status hidden" role="status" aria-live="polite"></div>
+
 <div id="workspace" class="hidden">
-  <section class="panel">
-    <h2 id="courseListTitle">我的課程</h2>
-    <form id="courseForm" class="row"><label class="field course-title-field">課程名稱<input id="courseTitle" required maxlength="200" placeholder="例如：軟體工程"></label><label id="courseTeacherField" class="field hidden">指派老師<select id="courseTeacher"></select></label><button>新增課程</button></form>
-    <div id="courses" class="list"></div>
+  <!-- 頂部工具列：教室/老師/圖層/週次控制 -->
+  <section class="panel sched-toolbar">
+    <div class="sched-toolbar-row">
+      <div class="sched-week-nav">
+        <button id="prevWeek" type="button" class="secondary">« 上一週</button>
+        <label class="sched-inline-field">起始日 <input id="weekStart" type="date"></label>
+        <button id="nextWeek" type="button" class="secondary">下一週 »</button>
+        <button id="todayWeek" type="button" class="secondary">回到本週</button>
+      </div>
+      <div class="sched-filters">
+        <label class="sched-inline-field">教室檢視
+          <select id="filterRoom">
+            <option value="all">全部教室（重疊自動聚合）</option>
+          </select>
+        </label>
+        <label id="filterTeacherWrap" class="sched-inline-field">教師篩選
+          <select id="filterTeacher">
+            <option value="all">全部老師</option>
+          </select>
+        </label>
+        <span id="focusChipWrap" class="sched-focus-chip hidden">
+          <strong id="focusChipText"></strong>
+          <button id="clearFocusBtn" type="button" class="event-btn is-del" title="清除單課聚焦">✕</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="sched-toolbar-row sched-layers-row">
+      <div class="sched-layers" role="group" aria-label="課表顯示圖層">
+        <label class="checkbox-option"><input id="layerFormal" type="checkbox" checked> <span class="legend-dot is-formal"></span> 正式課表</label>
+        <label class="checkbox-option"><input id="layerPreference" type="checkbox" checked> <span class="legend-dot is-preference"></span> 志願草稿（可自由拖曳伸縮）</label>
+        <label class="checkbox-option"><input id="layerPending" type="checkbox" checked> <span class="legend-dot is-pending-change"></span> 待審調課</label>
+        <label class="checkbox-option"><input id="showWeekend" type="checkbox"> 顯示週六日</label>
+      </div>
+      <div class="sched-semester-defaults">
+        <label class="sched-inline-field">預設排課起日 <input id="defaultStartDate" type="date"></label>
+        <label class="sched-inline-field">訖日 <input id="defaultEndDate" type="date"></label>
+      </div>
+    </div>
   </section>
 
-  <section class="panel">
-    <h2>志願時段</h2>
-    <form id="preferenceForm" class="grid">
-      <label class="field">課程<select id="preferenceCourse" required></select></label>
-      <label class="field">教室<select id="room" required></select></label>
-      <label class="field">學期開始日<input id="startDate" type="date" required></label>
-      <label class="field">學期結束日<input id="endDate" type="date" required></label>
-      <label class="field">每週星期<select id="weekday"><option value="0">星期一</option><option value="1" selected>星期二</option><option value="2">星期三</option><option value="3">星期四</option><option value="4">星期五</option><option value="5">星期六</option><option value="6">星期日</option></select></label>
-      <label class="field">開始時間<input id="startTime" type="time" value="10:00" required></label>
-      <label class="field">結束時間<input id="endTime" type="time" value="12:00" required></label>
-      <div class="row"><button id="preferenceSubmit">送出志願</button><button id="cancelPreferenceEdit" type="button" class="secondary hidden">取消修改</button></div>
-    </form>
-    <div id="preferenceMessage" class="status hidden" role="status" aria-live="polite"></div>
-    <div id="preferences" class="list preferences-list"></div>
-  </section>
+  <!-- 雙欄互動區（對照範例圖：左欄選課＋右欄時間格） -->
+  <div id="schedLayout" class="sched-layout">
+    <!-- 左欄：搜尋＋新增課程＋可拖曳課程卡＋統計摘要 -->
+    <aside class="sched-sidebar" aria-label="課程操作與清單">
+      <section class="panel sched-side-box">
+        <h2>1. 搜尋與篩選課程</h2>
+        <div class="sched-side-controls">
+          <label class="field">課程名稱或教師搜尋
+            <input id="sidebarSearch" type="search" placeholder="輸入關鍵字過濾…">
+          </label>
+          <label class="field">顯示分類
+            <select id="sidebarFilter">
+              <option value="all">全部課程</option>
+              <option value="mine">只看我的課程</option>
+              <option value="unscheduled">尚未排定時段</option>
+              <option value="has-pref">含志願草稿</option>
+              <option value="has-formal">含正式課表</option>
+            </select>
+          </label>
+        </div>
 
-  <section class="panel">
-    <h2>正式週課表</h2>
-    <div class="row"><button id="prevWeek" type="button" class="secondary">前一週</button><label>起始日期 <input id="weekStart" type="date"></label><button id="nextWeek" type="button" class="secondary">下一週</button><button id="loadCalendar" type="button" class="secondary">查詢七天</button></div>
-    <div id="calendar" class="list"></div>
-  </section>
+        <details class="sched-create-details" open>
+          <summary>＋ 新增課程</summary>
+          <form id="courseForm" class="sched-create-form">
+            <label class="field">課程名稱
+              <input id="courseTitle" required maxlength="200" placeholder="例如：軟體工程">
+            </label>
+            <label id="courseTeacherField" class="field hidden">指派老師
+              <select id="courseTeacher"></select>
+            </label>
+            <button type="submit">建立課程</button>
+          </form>
+        </details>
+      </section>
 
+      <section class="panel sched-side-box">
+        <div class="sched-side-heading">
+          <h2>2. 安排課程</h2>
+          <span class="muted">拖入右側課表或按 +</span>
+        </div>
+        <div id="sidebarCourseList" class="sched-course-list"></div>
+      </section>
+
+      <section class="panel sched-summary-box" aria-live="polite">
+        <div id="schedSummaryText" class="sched-summary-text">本週已排 0 小時 · 志願 0 筆</div>
+      </section>
+    </aside>
+
+    <!-- 右欄：可視化互動週課表 -->
+    <section class="sched-board-wrap" aria-label="互動週課表">
+      <div class="panel sched-board-panel">
+        <div class="sched-board-head">
+          <h2 id="boardHeading">本週課表時間格</h2>
+          <span id="boardHint" class="muted">拖曳課塊換時段，拉動底部橫槓調整長度；短按課塊可詳情編輯或刪除。</span>
+        </div>
+        <div id="focusBanner" class="sched-focus-banner hidden" role="status">
+          <span id="focusBannerText"></span>
+          <button id="bannerClearFocusBtn" type="button" class="secondary">結束聚焦・顯示全部課程</button>
+        </div>
+        <div id="calendar" class="sched-calendar-mount"></div>
+      </div>
+
+      <!-- 時間未定區（對照範例圖下方） -->
+      <section class="panel sched-unscheduled-panel">
+        <div class="sched-board-head">
+          <h2>時間未定／尚未排入課程</h2>
+          <span class="muted">以下課程目前在本學期尚無志願也無正式時段，可直接點「+ 排入」或從左欄拖曳至課表。</span>
+        </div>
+        <div id="unscheduledList" class="sched-unscheduled-list"></div>
+      </section>
+    </section>
+  </div>
+
+  <!-- 管理員專屬審核與衝突檢查專區 -->
   <section id="adminPanel" class="panel hidden">
-    <h2>管理員功能</h2>
-    <h3>確認志願成為正式課表</h3><div id="adminCourses" class="list"></div>
-    <h3>正式課表衝突</h3><div class="row"><input id="conflictWeek" type="date"><button id="loadConflicts" class="secondary">檢查衝突</button></div><div id="conflicts" class="list"></div>
-    <h3>待處理調課申請</h3><div id="changes" class="list"></div>
+    <h2>管理員排課審核與衝突中心</h2>
+    <div class="sched-admin-grid">
+      <div>
+        <h3>待審核調課申請</h3>
+        <div id="changes" class="list"></div>
+      </div>
+      <div>
+        <h3>正式課表與空間借用衝突檢查</h3>
+        <div class="row">
+          <input id="conflictWeek" type="date" aria-label="衝突檢查週起始日">
+          <button id="loadConflicts" type="button" class="secondary">檢查本週衝突</button>
+        </div>
+        <div id="conflicts" class="list"></div>
+      </div>
+    </div>
   </section>
 </div>
-<div id="message" class="status" role="status" aria-live="polite">請先登入以使用排課功能。</div>
 
+<!-- 正式課表移動／伸縮確認彈窗 -->
 <dialog id="moveDialog">
-  <h2>調整正式課程</h2>
+  <h2 id="moveDialogTitle">調整正式課程</h2>
   <p id="moveDescription"></p>
-  <p class="muted">選擇調整範圍。變更會立即套用，並保留原教室與課程長度。</p>
-  <div class="row"><button id="moveSingle" type="button">只移動本次</button><button id="moveFuture" type="button">本次起後續每週</button><button id="moveCancel" type="button" class="secondary">取消</button></div>
+  <p id="moveScopeHint" class="muted"></p>
+  <label id="moveNoteWrap" class="field hidden">調課申請原因（送交管理員審核）
+    <input id="moveNote" maxlength="500" placeholder="例如：與專題口試衝堂，申請改期">
+  </label>
+  <div class="row">
+    <button id="moveSingle" type="button">只調整本次</button>
+    <button id="moveFuture" type="button">本次起後續每週</button>
+    <button id="moveCancel" type="button" class="secondary">取消</button>
+  </div>
+</dialog>
+
+<!-- 新增排課 / i 詳情與精確編輯彈窗 -->
+<dialog id="slotDialog">
+  <h2 id="slotDialogTitle">排課詳情與設定</h2>
+  <form id="slotDialogForm" class="sched-dialog-form">
+    <p id="slotDialogMeta" class="muted"></p>
+    <label id="slotCourseTitleWrap" class="field">課程名稱
+      <input id="slotCourseTitle" maxlength="200" required>
+    </label>
+    <label id="slotModeWrap" class="field hidden">排入身分／類型
+      <select id="slotMode">
+        <option value="preference">建立志願草稿（不立即占教室）</option>
+        <option value="series">管理員直接排定正式課表（占用教室）</option>
+      </select>
+    </label>
+    <label class="field">教室空間
+      <select id="slotRoom" required></select>
+    </label>
+    <div id="slotDatesGrid" class="sched-dialog-two-col">
+      <label class="field">學期／系列起日
+        <input id="slotStartDate" type="date" required>
+      </label>
+      <label class="field">訖日
+        <input id="slotEndDate" type="date" required>
+      </label>
+    </div>
+    <div id="slotSingleDateWrap" class="sched-dialog-two-col hidden">
+      <label class="field">原上課日
+        <input id="slotEffectiveDate" type="date" readonly>
+      </label>
+      <label class="field">調整後新日期
+        <input id="slotNewDate" type="date">
+      </label>
+    </div>
+    <div class="sched-dialog-two-col">
+      <label id="slotWeekdayWrap" class="field">星期
+        <select id="slotWeekday">
+          <option value="0">星期一</option>
+          <option value="1">星期二</option>
+          <option value="2">星期三</option>
+          <option value="3">星期四</option>
+          <option value="4">星期五</option>
+          <option value="5">星期六</option>
+          <option value="6">星期日</option>
+        </select>
+      </label>
+      <label id="slotScopeWrap" class="field hidden">調整範圍
+        <select id="slotScope">
+          <option value="single">僅調整該週單次</option>
+          <option value="future">該日起後續每週</option>
+        </select>
+      </label>
+    </div>
+    <div class="sched-dialog-two-col">
+      <label class="field">開始時間
+        <input id="slotStartTime" type="time" required>
+      </label>
+      <label class="field">結束時間
+        <input id="slotEndTime" type="time" required>
+      </label>
+    </div>
+    <label id="slotNoteWrap" class="field hidden">調課原因／備註
+      <input id="slotNote" maxlength="500" placeholder="可簡述更換教室或時段的原因">
+    </label>
+    <div id="slotDialogError" class="status error hidden" role="alert"></div>
+    <div class="row">
+      <button id="slotSaveBtn" type="submit">儲存變更</button>
+      <button id="slotConfirmBtn" type="button" class="btn-mint hidden">確認排定為正式課表</button>
+      <button id="slotDeleteSlotBtn" type="button" class="danger hidden">刪除此時段</button>
+      <button id="slotDeleteCourseBtn" type="button" class="danger hidden">刪除整門課程</button>
+      <button id="slotCancelBtn" type="button" class="secondary">關閉</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 時段重疊課程展開清單彈窗 -->
+<dialog id="clusterDialog">
+  <div class="sched-cluster-head">
+    <h2 id="clusterDialogTitle">此時段重疊課程</h2>
+    <button id="clusterCloseBtn" type="button" class="secondary">關閉</button>
+  </div>
+  <p id="clusterDialogMeta" class="muted"></p>
+  <div id="clusterDialogList" class="sched-cluster-list"></div>
 </dialog>
 
 <script>
@@ -68,202 +268,1595 @@
   let courseRows = [];
   let teacherRows = [];
   let roomRows = [];
-  let preferenceRows = [];
-  let editingPreferenceId = null;
-  let draggedEvent = null;
+  let calendarData = { events: [], bookings: [], preferences: [], pending_changes: [] };
+  let allPreferencesMap = new Map(); // course_id -> [pref]
+  let allSeriesMap = new Map();      // course_id -> [series]
   let pendingMove = null;
   let moveSubmitting = false;
+  let slotDialogState = null;
+  let focusedItemKey = null;
+
+  const PERIODS = [
+    { h: 8, code: 'a' }, { h: 9, code: 'b' }, { h: 10, code: 'c' }, { h: 11, code: 'd' },
+    { h: 12, code: 'z', lunch: true },
+    { h: 13, code: 'e' }, { h: 14, code: 'f' }, { h: 15, code: 'g' }, { h: 16, code: 'h' },
+    { h: 17, code: 'i' }, { h: 18, code: 'j' }, { h: 19, code: 'k' }, { h: 20, code: 'l' },
+  ];
+  const WEEKDAY_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
+  const PX_PER_MIN = 1.05; // 63px per hour for crisp cards & controls
+
   const $ = (id) => document.getElementById(id);
-  const message = (text, kind='') => { const el=$('message'); el.textContent=text; el.className='status '+kind; };
-  const preferenceMessage = (text, kind='error') => { const el=$('preferenceMessage'); el.textContent=text; el.className='status '+kind; };
-  const esc = (value) => String(value ?? '');
-  const roomLabel = (roomId) => { const room=roomRows.find(item=>Number(item.room_id)===Number(roomId)); return room?`${room.room_code} ${room.name}（${room.floor}樓，編號 ${room.room_id}）`:`教室編號 ${roomId}`; };
-  const teacherLabel = (teacherId) => { const teacher=teacherRows.find(item=>Number(item.user_id)===Number(teacherId)); return teacher?`${teacher.username}（${teacher.user_id}）`:`教師編號 ${teacherId}`; };
-  async function api(path, options={}) {
+  const json = (v) => JSON.stringify(v);
+
+  function message(text, kind = '') {
+    const el = $('message');
+    if (!text) { el.className = 'status hidden'; el.textContent = ''; return; }
+    el.textContent = text;
+    el.className = `status ${kind}`.trim();
+  }
+
+  function dateValue(v) { const [y, m, d] = String(v).split('-').map(Number); return new Date(y, m - 1, d); }
+  function dateString(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function addDays(v, n) { const d = dateValue(v); d.setDate(d.getDate() + n); return dateString(d); }
+  function pyWeekday(v) { return (dateValue(v).getDay() + 6) % 7; } // Mon=0..Sun=6
+  function minutesOf(v) { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; }
+  function timeHHMM(min) { return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`; }
+  function timeHHMMSS(min) { return `${timeHHMM(min)}:00`; }
+  function weekLabel(v) { const d = dateValue(v); return `週${['日', '一', '二', '三', '四', '五', '六'][d.getDay()]} (${d.getMonth() + 1}/${d.getDate()})`; }
+
+  function roomObj(roomId) { return roomRows.find(r => Number(r.room_id) === Number(roomId)); }
+  function roomShort(roomId) { const r = roomObj(roomId); return r ? `${r.room_code}` : `#${roomId}`; }
+  function roomLabel(roomId) { const r = roomObj(roomId); return r ? `${r.room_code} ${r.name}（${r.floor}樓）` : `教室 ${roomId}`; }
+  function teacherName(id, fallback) {
+    if (fallback) return fallback;
+    const t = teacherRows.find(x => Number(x.user_id) === Number(id));
+    if (t) return t.username;
+    const c = courseRows.find(x => Number(x.teacher_id) === Number(id));
+    if (c && c.teacher_username) return c.teacher_username;
+    return `教師 #${id}`;
+  }
+
+  async function api(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
-    const headers = { ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers||{}) };
+    const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     } else if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
       headers['X-CSRF-Token'] = csrfToken;
     }
     const response = await fetch(path, { credentials: 'same-origin', ...options, headers });
-    const body = response.status===204 ? null : await response.json().catch(()=>null);
-    if (!response.ok) { const detail=body?.detail; const validation=Array.isArray(detail)?detail.map(item=>`${(item.loc||[]).slice(1).join('.')||'資料'}：${item.msg||'格式不正確'}`).join('；'):null; throw new Error((typeof detail==='string'?detail:detail?.message)||validation||`HTTP ${response.status}`); }
+    const body = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = body?.detail;
+      const validation = Array.isArray(detail)
+        ? detail.map(item => `${(item.loc || []).slice(1).join('.') || '資料'}：${item.msg || '格式不正確'}`).join('；')
+        : null;
+      throw new Error((typeof detail === 'string' ? detail : detail?.message) || validation || `HTTP ${response.status}`);
+    }
     return body;
   }
-  const json = (value) => JSON.stringify(value);
-  function appendItem(parent, text, actionLabel, action) {
-    const row=document.createElement('div'); row.className='item';
-    const span=document.createElement('span'); span.textContent=text; row.append(span);
-    if (actionLabel) { const button=document.createElement('button'); button.textContent=actionLabel; button.addEventListener('click',action); row.append(button); }
-    parent.append(row);
-  }
-  function renderCourseRow(course) {
-    const row=document.createElement('div'); row.className='item';
-    const form=document.createElement('div'); form.className='course-row';
-    const title=document.createElement('input'); title.value=course.title; title.maxLength=200; title.setAttribute('aria-label','課程名稱');
-    form.append(title);
-    if(me.role==='admin'){const owner=document.createElement('span');owner.className='course-owner';owner.textContent=`授課老師：${teacherLabel(course.teacher_id)}`;form.append(owner);}
-    const save=document.createElement('button'); save.type='button'; save.textContent='修改課名';
-    save.addEventListener('click',async()=>{try{await api(`/api/scheduling/courses/${course.course_id}`,{method:'PUT',body:json({title:title.value})});await loadCourses();message('課程名稱已更新；指派老師維持不變。','ok');}catch(e){message(e.message,'error');}});
-    const remove=document.createElement('button'); remove.type='button'; remove.className='danger'; remove.textContent='刪除';
-    remove.addEventListener('click',async()=>{if(!window.confirm(`確定刪除「${course.title}」？`))return;try{await api(`/api/scheduling/courses/${course.course_id}`,{method:'DELETE'});await loadCourses();await loadPreferences();message('課程已刪除或停用。','ok');}catch(e){message(e.message,'error');}});
-    form.append(save,remove);row.append(form);return row;
-  }
-  async function loadCourses() {
-    const oldCourseId=$('preferenceCourse').value;
-    courseRows=(await api('/api/scheduling/courses')).filter(course=>course.active!==false);
-    $('courses').replaceChildren(); $('preferenceCourse').replaceChildren(); $('adminCourses').replaceChildren();
-    $('preferences').replaceChildren();
-    $('courseListTitle').textContent=me.role==='admin'?'課程管理':'我的課程';
-    for(const c of courseRows){
-      $('courses').append(renderCourseRow(c));
-      const option=document.createElement('option'); option.value=c.course_id; option.textContent=c.title; $('preferenceCourse').append(option);
-      if(me.role==='admin'){
-        const prefs=await api(`/api/scheduling/courses/${c.course_id}/preferences`);
-        for(const p of prefs){
-          const item=document.createElement('div');item.className='item admin-preference-row';
-          const content=document.createElement('div');content.className='admin-preference-content';
-          const details=document.createElement('div');details.textContent=`${c.title}｜授課老師：${teacherLabel(c.teacher_id)}｜${roomLabel(p.room_id)}｜每週${['一','二','三','四','五','六','日'][p.weekday]} ${p.start_time}-${p.end_time}`;
-          const error=document.createElement('div');error.className='admin-preference-error hidden';error.setAttribute('role','alert');
-          content.append(details,error);
-          const confirm=document.createElement('button');confirm.type='button';confirm.textContent='確認排課';
-          confirm.addEventListener('click',async()=>{confirm.disabled=true;error.className='admin-preference-error hidden';error.textContent='';try{await api(`/api/scheduling/courses/${c.course_id}/preferences/${p.preference_id}/confirm`,{method:'POST'});message('已確認正式課表。','ok');await loadCalendar();await loadCourses();}catch(e){error.textContent=e.message;error.className='admin-preference-error';error.scrollIntoView({behavior:'smooth',block:'center'});}finally{confirm.disabled=false;}});
-          item.append(content,confirm);$('adminCourses').append(item);
-        }
-      }
+
+  function populateSelects() {
+    const prevRoomFilter = $('filterRoom').value || 'all';
+    $('filterRoom').replaceChildren(new Option('全部教室（重疊自動聚合）', 'all'));
+    $('slotRoom').replaceChildren();
+    for (const r of roomRows) {
+      const tag = r.is_schedulable ? '' : ' [未開放排課]';
+      $('filterRoom').append(new Option(`${r.room_code} ${r.name}（${r.floor}樓）`, String(r.room_id)));
+      $('slotRoom').append(new Option(`${r.room_code} ${r.name}（${r.floor}樓）${tag}`, String(r.room_id)));
     }
-    if(oldCourseId && courseRows.some(c=>String(c.course_id)===oldCourseId))$('preferenceCourse').value=oldCourseId;
-    if(me.role==='admin')$('courseTeacher').value=String(teacherRows[0]?.user_id||'');
-  }
-  async function loadPreferences(){
-    const cid=$('preferenceCourse').value; $('preferences').replaceChildren();preferenceRows=[];$('preferenceMessage').className='status hidden';
-    if(!cid)return;
-    preferenceRows=await api(`/api/scheduling/courses/${cid}/preferences`);
-    for(const p of preferenceRows){
-      const row=document.createElement('div');row.className='item preference-row';
-      const span=document.createElement('span');span.textContent=`${roomLabel(p.room_id)}｜${p.start_date} 至 ${p.end_date}｜每週${['一','二','三','四','五','六','日'][p.weekday]} ${p.start_time}-${p.end_time}`;row.append(span);
-      const actions=document.createElement('div');actions.className='row';
-      const edit=document.createElement('button');edit.type='button';edit.className='secondary preference-row-edit';edit.textContent='修改';
-      edit.addEventListener('click',()=>{
-        document.querySelectorAll('.preference-row').forEach(item=>{item.classList.remove('is-editing');const button=item.querySelector('.preference-row-edit');if(button)button.textContent='修改';});
-        row.classList.add('is-editing');edit.textContent='編輯中';
-        editingPreferenceId=p.preference_id;
-        $('room').value=String(p.room_id);$('startDate').value=p.start_date;$('endDate').value=p.end_date;
-        $('weekday').value=String(p.weekday);$('startTime').value=String(p.start_time).slice(0,5);$('endTime').value=String(p.end_time).slice(0,5);
-        $('preferenceSubmit').textContent='儲存修改';$('cancelPreferenceEdit').classList.remove('hidden');
-        preferenceMessage('正在修改這筆志願。','ok');$('preferenceForm').scrollIntoView({behavior:'smooth',block:'center'});
-      });
-      const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='刪除';
-      remove.addEventListener('click',async()=>{if(!window.confirm('確定刪除這筆志願？'))return;try{if(Number(editingPreferenceId)===Number(p.preference_id))resetPreferenceEdit();await api(`/api/scheduling/courses/${cid}/preferences/${p.preference_id}`,{method:'DELETE'});await loadPreferences();message('志願已刪除。','ok');}catch(e){message(e.message,'error');}});
-      actions.append(edit,remove);row.append(actions);$('preferences').append(row);
+    if ([...$('filterRoom').options].some(o => o.value === prevRoomFilter)) {
+      $('filterRoom').value = prevRoomFilter;
     }
-  }
-  function resetPreferenceEdit(){editingPreferenceId=null;$('preferenceSubmit').textContent='送出志願';$('cancelPreferenceEdit').classList.add('hidden');document.querySelectorAll('.preference-row').forEach(item=>{item.classList.remove('is-editing');const button=item.querySelector('.preference-row-edit');if(button)button.textContent='修改';});}
-  function dateValue(value){const [y,m,d]=value.split('-').map(Number);return new Date(y,m-1,d);}
-  function dateString(value){return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;}
-  function addDays(value,count){const date=dateValue(value);date.setDate(date.getDate()+count);return dateString(date);}
-  function dayOfWeek(value){return dateValue(value).getDay();}
-  function minutesOf(value){const [h,m]=String(value).split(':').map(Number);return h*60+m;}
-  function timeValue(value){return `${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}:00`;}
-  function weekLabel(value){const d=dateValue(value);return `${d.getMonth()+1}/${d.getDate()}（${['日','一','二','三','四','五','六'][d.getDay()]}）`;}
-  function renderAdminCalendar(events,start){
-    const root=document.createElement('div');root.className='week-scroll';
-    const starts=events.map(e=>minutesOf(e.start_time)),ends=events.map(e=>minutesOf(e.end_time));
-    const startHour=events.length?Math.max(0,Math.floor(Math.min(...starts)/60)-1):8;
-    const endHour=events.length?Math.min(24,Math.ceil(Math.max(...ends)/60)+1):18;
-    const height=(endHour-startHour)*60;root.style.setProperty('--calendar-height',`${height}px`);
-    const head=document.createElement('div');head.className='week-head';head.append(document.createElement('div'));
-    const dates=[];for(let i=0;i<7;i++){const value=addDays(start,i);dates.push(value);const cell=document.createElement('div');cell.textContent=weekLabel(value);head.append(cell);}
-    const body=document.createElement('div');body.className='week-body';
-    const axis=document.createElement('div');axis.className='week-time-axis';for(let h=startHour;h<endHour;h++){const label=document.createElement('div');label.className='hour-label';label.textContent=`${String(h).padStart(2,'0')}:00`;axis.append(label);}
-    const days=document.createElement('div');days.className='week-days';const dayNodes=new Map();
-    for(const value of dates){const day=document.createElement('div');day.className='week-day';day.dataset.date=value;dayNodes.set(value,day);
-      day.addEventListener('dragover',e=>{e.preventDefault();day.classList.add('drag-over');});
-      day.addEventListener('dragleave',()=>day.classList.remove('drag-over'));
-      day.addEventListener('drop',e=>{e.preventDefault();day.classList.remove('drag-over');if(!draggedEvent)return;const event=draggedEvent;draggedEvent=null;const today=dateString(new Date());if(value<today){message('不能把課程移到今天以前。','error');return;}const rect=day.getBoundingClientRect();const delta=Math.max(0,Math.min(height,e.clientY-rect.top));const targetStart=startHour*60+Math.round(delta/30)*30;const duration=minutesOf(event.end_time)-minutesOf(event.start_time);if(targetStart+duration>=24*60){message('移動後的結束時間必須早於午夜。','error');return;}if(value===event.date&&targetStart===minutesOf(event.start_time)){message('課程位置沒有改變。');return;}pendingMove={event,newDate:value,newStart:targetStart,duration};$('moveDescription').textContent=`${event.title}：${event.date} ${event.start_time.slice(0,5)} → ${value} ${timeValue(targetStart).slice(0,5)}`;$('moveFuture').disabled=value<event.origin_date;$('moveDialog').showModal();});
-      days.append(day);}
-    for(const event of events){const day=dayNodes.get(event.date);if(!day)continue;const begin=minutesOf(event.start_time),duration=minutesOf(event.end_time)-begin;if(begin<startHour*60||begin>=endHour*60)continue;const card=document.createElement('div');card.className='calendar-event';card.style.top=`${begin-startHour*60}px`;card.style.height=`${Math.max(28,duration-2)}px`;card.textContent=`${event.title} · ${event.start_time.slice(0,5)}–${event.end_time.slice(0,5)} · 教室 ${event.room_id}`;card.title=`${event.title}｜老師 ${event.teacher_id}`;const started=new Date(`${event.date}T${event.start_time}`).getTime()<=Date.now();card.draggable=!started;card.dataset.seriesId=event.series_id;if(!started)card.addEventListener('dragstart',e=>{draggedEvent=event;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(event.series_id));});card.addEventListener('dragend',()=>{draggedEvent=null;});day.append(card);}
-    body.append(axis,days);root.append(head,body);$('calendar').replaceChildren(root);
-    if(!events.length)appendItem($('calendar'),'這七天目前沒有正式課程。',null);
-  }
-  async function loadCalendar(){
-    const start=$('weekStart').value;if(!start){message('請先選擇週查詢起始日。','error');return;}
-    const data=await api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`);$('calendar').replaceChildren();
-    if(me.role==='admin'){
-      renderAdminCalendar(data.events,start);
+
+    const prevTeacherFilter = $('filterTeacher').value || 'all';
+    $('filterTeacher').replaceChildren(new Option('全部老師', 'all'));
+    if (me?.role === 'teacher') {
+      $('filterTeacher').append(new Option(`只看我的課程 (${me.username})`, String(me.user_id)));
     } else {
-      if(!data.events.length) appendItem($('calendar'),'這七天目前沒有正式課程。',null);
-      for(const e of data.events) appendItem($('calendar'),`${e.date} ${e.start_time}-${e.end_time}｜${e.title}｜${roomLabel(e.room_id)}｜老師 ${e.teacher_id}`,null);
+      const seen = new Map();
+      for (const t of teacherRows) seen.set(Number(t.user_id), t.username);
+      for (const c of courseRows) seen.set(Number(c.teacher_id), c.teacher_username || `教師 #${c.teacher_id}`);
+      for (const [id, name] of seen.entries()) {
+        $('filterTeacher').append(new Option(`${name}`, String(id)));
+      }
     }
-    if(data.bookings && data.bookings.length){
-      const hdr=document.createElement('h3'); hdr.className='section-heading'; hdr.textContent='同時段已核准空間借用（與排課互斥）';
-      $('calendar').append(hdr);
-      for(const b of data.bookings){
-        appendItem($('calendar'),`[已借用] ${b.date} ${String(b.start_time).slice(0,5)}-${String(b.end_time).slice(0,5)}｜${roomLabel(b.room_id)}｜${b.purpose}（申請人：${b.applicant_username}）`,null);
+    if ([...$('filterTeacher').options].some(o => o.value === prevTeacherFilter)) {
+      $('filterTeacher').value = prevTeacherFilter;
+    }
+
+    if (me?.role === 'admin') {
+      $('courseTeacher').replaceChildren();
+      for (const t of teacherRows) {
+        $('courseTeacher').append(new Option(`${t.username} (#${t.user_id})`, String(t.user_id)));
       }
     }
   }
-  async function submitMove(scope){
-    const move=pendingMove;if(!move||moveSubmitting)return;moveSubmitting=true;$('moveSingle').disabled=true;$('moveFuture').disabled=true;
-    $('moveDialog').close();pendingMove=null;const endTime=move.newStart+move.duration;
-    const payload={scope,effective_date:move.event.origin_date,new_date:move.newDate,new_weekday:(dayOfWeek(move.newDate)+6)%7,room_id:move.event.room_id,start_time:timeValue(move.newStart),end_time:timeValue(endTime),note:'管理員由週課表拖曳調整'};
-    let changeId=null;let applied=false;let approvalError='';
-    try{
-      const created=await api(`/api/scheduling/series/${move.event.series_id}/changes`,{method:'POST',body:json(payload)});changeId=created.change_id;
-      try{await api(`/api/scheduling/changes/${changeId}/review`,{method:'POST',body:json({status:'approved',note:'管理員週課表即時調整'})});applied=true;}
-      catch(error){approvalError=error.message;let request=null;try{request=(await api('/api/scheduling/changes')).find(row=>row.change_id===changeId);}catch{}applied=request?.status==='approved';}
-      if(applied)message('課程已移動。','ok');else message(`申請 ${changeId} 已建立但尚未套用；可在待處理調課申請重試核准。${approvalError}`,'error');
-      await Promise.allSettled([loadCalendar(),loadAdmin()]);
-    }catch(error){message(changeId?`申請 ${changeId} 已建立但尚未套用；可在待處理調課申請重試核准。${error.message}`:`課程沒有移動：${error.message}`,'error');await Promise.allSettled([loadCalendar(),loadAdmin()]);}
-    finally{moveSubmitting=false;$('moveSingle').disabled=false;$('moveFuture').disabled=false;}
+
+  function canMutateCourse(courseOrItem) {
+    if (!me) return false;
+    if (me.role === 'admin') return true;
+    return Number(courseOrItem.teacher_id) === Number(me.user_id);
   }
-  async function loadAdmin(){
-    const data=await api('/api/scheduling/changes');$('changes').replaceChildren();
-    for(const c of data.filter(x=>x.status==='pending')) appendItem($('changes'),`申請 ${c.change_id}｜系列 ${c.series_id}｜${c.scope==='single'?'單次':'後續每週'}｜新日期 ${c.new_date} ${c.start_time}-${c.end_time}`,'核准',async()=>{try{await api(`/api/scheduling/changes/${c.change_id}/review`,{method:'POST',body:json({status:'approved',note:''})});message('調課已核准。','ok');await loadAdmin();await loadCalendar();}catch(e){message(e.message,'error');}});
+
+  function defaultRoomId() {
+    const chosen = $('filterRoom').value;
+    if (chosen && chosen !== 'all') return Number(chosen);
+    const schedRoom = roomRows.find(r => r.is_schedulable) || roomRows[0];
+    return schedRoom ? Number(schedRoom.room_id) : 1;
   }
-  async function loadWorkspace(){
-    me=await api('/api/auth/me');
-    if (me.role !== 'teacher' && me.role !== 'admin') {
-      $('identity').textContent=`已登入：${me.username}（學生）。志願排課僅限老師與管理員使用。`;
-      $('workspace').classList.add('hidden');
-      message('學生帳號無法使用排課管理工作區，請使用空間借用功能。','error');
+
+  // =========================================================================
+  // 資料載入與並發同步
+  // =========================================================================
+  async function loadCoursesAndMeta() {
+    const courses = (await api('/api/scheduling/courses')).filter(c => c.active !== false);
+    courseRows = courses;
+    allPreferencesMap = new Map();
+    allSeriesMap = new Map();
+    await Promise.all(courses.map(async (c) => {
+      const [prefs, sers] = await Promise.all([
+        api(`/api/scheduling/courses/${c.course_id}/preferences`),
+        api(`/api/scheduling/courses/${c.course_id}/series`),
+      ]);
+      allPreferencesMap.set(c.course_id, prefs || []);
+      allSeriesMap.set(c.course_id, (sers || []).filter(s => s.active !== false));
+    }));
+    populateSelects();
+    renderSidebarAndUnscheduled();
+  }
+
+  async function loadCalendar() {
+    const start = $('weekStart').value;
+    if (!start) return;
+    calendarData = await api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`);
+    renderBoard();
+    renderSummary();
+  }
+
+  async function loadAdmin() {
+    if (me?.role !== 'admin') return;
+    const rows = await api('/api/scheduling/changes');
+    const container = $('changes');
+    container.replaceChildren();
+    const pending = rows.filter(x => x.status === 'pending');
+    if (!pending.length) {
+      const empty = document.createElement('div');
+      empty.className = 'item muted';
+      empty.textContent = '目前沒有待審核的調課申請。';
+      container.append(empty);
       return;
     }
-    $('identity').textContent=`已登入：${me.username}（${me.role}）`;$('workspace').classList.remove('hidden');$('adminPanel').classList.toggle('hidden',me.role!=='admin');$('logoutButton').classList.remove('hidden');$('loginButton').classList.add('hidden');$('username').disabled=true;$('passwordField').classList.add('hidden');
-      $('courseTeacherField').classList.toggle('hidden',me.role!=='admin');$('courseTeacher').required=me.role==='admin';
-      if(me.role==='admin'){teacherRows=await api('/api/scheduling/teachers');$('courseTeacher').replaceChildren();for(const teacher of teacherRows){const option=document.createElement('option');option.value=teacher.user_id;option.textContent=`${teacher.username}（${teacher.user_id}）`;$('courseTeacher').append(option);}}
-      roomRows=await api('/api/rooms');$('room').replaceChildren();for(const r of roomRows){const o=document.createElement('option');o.value=r.room_id;o.textContent=`${r.room_code} ${r.name}（${r.floor}樓，編號 ${r.room_id}）`; $('room').append(o);}
-      await loadCourses();await loadPreferences();if(me.role==='admin')await loadAdmin();message('登入成功。','ok');
+    for (const c of pending) {
+      const item = document.createElement('div');
+      item.className = 'item sched-change-row';
+      const info = document.createElement('div');
+      const scopeLabel = c.scope === 'single' ? '單次調整' : '後續每週';
+      info.textContent = `申請 #${c.change_id}｜系列 #${c.series_id}（${scopeLabel}）｜原 ${c.effective_date} → 新 ${c.new_date} ${String(c.start_time).slice(0, 5)}–${String(c.end_time).slice(0, 5)}｜${roomShort(c.room_id)}${c.note ? `｜原因：${c.note}` : ''}`;
+      const btns = document.createElement('div');
+      btns.className = 'row';
+      const okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'btn-approve';
+      okBtn.textContent = '核准';
+      okBtn.addEventListener('click', async () => {
+        try {
+          await api(`/api/scheduling/changes/${c.change_id}/review`, { method: 'POST', body: json({ status: 'approved', note: '管理員核准調課' }) });
+          message(`已核准調課申請 #${c.change_id}。`, 'ok');
+          await refreshAll();
+        } catch (e) { message(e.message, 'error'); }
+      });
+      const noBtn = document.createElement('button');
+      noBtn.type = 'button';
+      noBtn.className = 'danger';
+      noBtn.textContent = '退回';
+      noBtn.addEventListener('click', async () => {
+        try {
+          await api(`/api/scheduling/changes/${c.change_id}/review`, { method: 'POST', body: json({ status: 'rejected', note: '管理員退回申請' }) });
+          message(`已退回調課申請 #${c.change_id}。`, 'ok');
+          await refreshAll();
+        } catch (e) { message(e.message, 'error'); }
+      });
+      btns.append(okBtn, noBtn);
+      item.append(info, btns);
+      container.append(item);
+    }
   }
-  $('loginForm').addEventListener('submit',async(e)=>{
-    e.preventDefault();$('loginButton').disabled=true;
-    try{
-      const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:json({username:$('username').value.trim(),password:$('password').value})});
-      const data=await response.json().catch(()=>null);
-      if(!response.ok)throw new Error(data?.detail||`HTTP ${response.status}`);
-      token=data.access_token;$('password').value='';await loadWorkspace();
-    }catch(e){token='';me=null;$('workspace').classList.add('hidden');$('identity').textContent='請用已核准的帳號登入。';message(`登入失敗：${e.message}`,'error');}
-    finally{$('loginButton').disabled=false;}
+
+  async function refreshAll() {
+    await Promise.all([loadCoursesAndMeta(), loadCalendar(), loadAdmin()]);
+  }
+
+  // =========================================================================
+  // 左欄課程卡片 + 底部「時間未定」區
+  // =========================================================================
+  function renderSidebarAndUnscheduled() {
+    const q = $('sidebarSearch').value.trim().toLowerCase();
+    const mode = $('sidebarFilter').value;
+    const listEl = $('sidebarCourseList');
+    const unschedEl = $('unscheduledList');
+    listEl.replaceChildren();
+    unschedEl.replaceChildren();
+
+    let unschedCount = 0;
+    for (const c of courseRows) {
+      const prefs = allPreferencesMap.get(c.course_id) || [];
+      const sers = allSeriesMap.get(c.course_id) || [];
+      const isMine = Number(c.teacher_id) === Number(me.user_id);
+      const tName = teacherName(c.teacher_id, c.teacher_username);
+
+      if (sers.length === 0 && prefs.length === 0) {
+        unschedCount++;
+        unschedEl.append(buildUnscheduledPill(c, tName));
+      }
+
+      if (q && !c.title.toLowerCase().includes(q) && !tName.toLowerCase().includes(q)) continue;
+      if (mode === 'mine' && !isMine) continue;
+      if (mode === 'unscheduled' && (sers.length > 0 || prefs.length > 0)) continue;
+      if (mode === 'has-pref' && prefs.length === 0) continue;
+      if (mode === 'has-formal' && sers.length === 0) continue;
+
+      const card = document.createElement('div');
+      card.className = 'sched-course-card';
+      if (canMutateCourse(c)) card.classList.add('is-draggable');
+
+      const body = document.createElement('div');
+      body.className = 'sched-course-main';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'sched-course-title-row';
+      const titleSpan = document.createElement('strong');
+      titleSpan.textContent = c.title;
+      const detailLink = document.createElement('button');
+      detailLink.type = 'button';
+      detailLink.className = 'sched-mini-info';
+      detailLink.textContent = '詳';
+      detailLink.title = '編輯課程名稱或刪除課程';
+      detailLink.addEventListener('click', (e) => { e.stopPropagation(); openCourseCreateOrEditDialog(c); });
+      titleRow.append(titleSpan, detailLink);
+
+      const meta = document.createElement('div');
+      meta.className = 'sched-course-meta';
+      const badges = [];
+      if (sers.length) badges.push(`正式 ${sers.length} 筆`);
+      if (prefs.length) badges.push(`志願 ${prefs.length} 筆`);
+      if (!sers.length && !prefs.length) badges.push('未排時段');
+      meta.textContent = `${tName} · ${badges.join(' / ')}`;
+
+      body.append(titleRow, meta);
+
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'sched-add-btn';
+      addBtn.textContent = '+';
+      addBtn.title = '新增此時段或排入課表';
+      addBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openNewSlotDialog(c, {
+          date: $('weekStart').value,
+          weekday: 1,
+          startMin: 10 * 60,
+          endMin: 12 * 60,
+        });
+      });
+
+      card.append(body, addBtn);
+      if (canMutateCourse(c)) {
+        attachSidebarDrag(card, c);
+      }
+      listEl.append(card);
+    }
+
+    if (!listEl.children.length) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = '沒有符合條件的課程。';
+      listEl.append(empty);
+    }
+    if (unschedCount === 0) {
+      const none = document.createElement('div');
+      none.className = 'muted';
+      none.textContent = '目前所有課程皆已排入志願或正式時段。';
+      unschedEl.append(none);
+    }
+  }
+
+  function buildUnscheduledPill(c, tName) {
+    const pill = document.createElement('div');
+    pill.className = 'sched-unsched-pill';
+    const txt = document.createElement('span');
+    txt.textContent = `${c.title}（${tName}）`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'secondary';
+    btn.textContent = '+ 排入課表';
+    btn.addEventListener('click', () => {
+      openNewSlotDialog(c, {
+        date: $('weekStart').value,
+        weekday: 1,
+        startMin: 10 * 60,
+        endMin: 12 * 60,
+      });
+    });
+    pill.append(txt, btn);
+    return pill;
+  }
+
+  // =========================================================================
+  // 課表渲染、並排分欄演算法 & Pointer 拖曳/伸縮
+  // =========================================================================
+  function itemFocusKey(kind, d) {
+    if (kind === 'formal') return `formal:${d.series_id}:${d.origin_date || d.date}`;
+    if (kind === 'preference') return `pref:${d.preference_id}`;
+    return `${kind}:${d.change_id || d.course_id}`;
+  }
+
+  function setFocusItem(focusKey, title, rerender = true) {
+    focusedItemKey = focusKey || null;
+    const chipWrap = $('focusChipWrap');
+    const banner = $('focusBanner');
+    if (focusedItemKey) {
+      $('focusChipText').textContent = `聚焦：${title || '單一課程'}`;
+      chipWrap.classList.remove('hidden');
+      $('focusBannerText').textContent = `目前只聚焦顯示「${title || '此課程'}」以便單獨拖曳或調時長（其餘課程暫時隱藏；拖曳／調整完成後將自動恢復顯示全部課程）。`;
+      banner.classList.remove('hidden');
+    } else {
+      $('focusChipText').textContent = '';
+      chipWrap.classList.add('hidden');
+      $('focusBannerText').textContent = '';
+      banner.classList.add('hidden');
+    }
+    if (rerender) renderBoard();
+  }
+
+  function visibleBoardItems() {
+    const roomF = $('filterRoom').value;
+    const teacherF = $('filterTeacher').value;
+    const showFormal = $('layerFormal').checked;
+    const showPref = $('layerPreference').checked;
+    const showPending = $('layerPending').checked;
+
+    const items = [];
+    if (showFormal) {
+      for (const e of (calendarData.events || [])) {
+        if (focusedItemKey && itemFocusKey('formal', e) !== focusedItemKey) continue;
+        if (roomF !== 'all' && String(e.room_id) !== roomF) continue;
+        if (teacherF !== 'all' && String(e.teacher_id) !== teacherF) continue;
+        items.push({ kind: 'formal', data: e, date: e.date, startMin: minutesOf(e.start_time), endMin: minutesOf(e.end_time) });
+      }
+    }
+    if (showPref) {
+      for (const p of (calendarData.preferences || [])) {
+        if (focusedItemKey && itemFocusKey('preference', p) !== focusedItemKey) continue;
+        if (roomF !== 'all' && String(p.room_id) !== roomF) continue;
+        if (teacherF !== 'all' && String(p.teacher_id) !== teacherF) continue;
+        items.push({ kind: 'preference', data: p, date: p.date, startMin: minutesOf(p.start_time), endMin: minutesOf(p.end_time) });
+      }
+    }
+    if (showPending) {
+      for (const ch of (calendarData.pending_changes || [])) {
+        if (focusedItemKey && itemFocusKey('pending_change', ch) !== focusedItemKey) continue;
+        if (roomF !== 'all' && String(ch.room_id) !== roomF) continue;
+        if (teacherF !== 'all' && String(ch.teacher_id) !== teacherF) continue;
+        items.push({ kind: 'pending_change', data: ch, date: ch.new_date, startMin: minutesOf(ch.start_time), endMin: minutesOf(ch.end_time) });
+      }
+    }
+    return items;
+  }
+
+  // 將同一天內時間重疊的課塊分組（>=2 堂課改以聚合卡顯示，避免壓扁）
+  function groupDayOverlaps(dayItems) {
+    const sorted = [...dayItems].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+    const groups = [];
+    let current = [];
+    let maxEnd = -1;
+    for (const item of sorted) {
+      if (!current.length || item.startMin < maxEnd) {
+        current.push(item);
+        maxEnd = Math.max(maxEnd, item.endMin);
+      } else {
+        groups.push({ items: current, startMin: current[0].startMin, endMin: maxEnd });
+        current = [item];
+        maxEnd = item.endMin;
+      }
+    }
+    if (current.length) {
+      groups.push({ items: current, startMin: current[0].startMin, endMin: maxEnd });
+    }
+    return groups;
+  }
+
+  function renderSummary() {
+    const formalEvents = (calendarData.events || []).filter(e =>
+      me.role === 'admin' || Number(e.teacher_id) === Number(me.user_id)
+    );
+    const hours = formalEvents.reduce((acc, e) => acc + (minutesOf(e.end_time) - minutesOf(e.start_time)) / 60, 0);
+    let prefTotal = 0;
+    for (const prefs of allPreferencesMap.values()) prefTotal += prefs.length;
+    const pendTotal = (calendarData.pending_changes || []).length;
+    $('schedSummaryText').textContent = `本週正式課 ${Number.isInteger(hours) ? hours : hours.toFixed(1)} 小時 · 志願 ${prefTotal} 筆 · 待審調課 ${pendTotal} 筆`;
+  }
+
+  function renderBoard() {
+    const start = $('weekStart').value;
+    const allItems = visibleBoardItems();
+
+    // 若週末有排課，自動提示或顯示
+    const hasWeekendItem = allItems.some(it => { const w = pyWeekday(it.date); return w === 5 || w === 6; });
+    const showWeekend = $('showWeekend').checked || hasWeekendItem;
+    if (hasWeekendItem && !$('showWeekend').checked) $('showWeekend').checked = true;
+
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, i);
+      const wd = pyWeekday(d);
+      if (!showWeekend && (wd === 5 || wd === 6)) continue;
+      dates.push(d);
+    }
+
+    const minEventHour = allItems.length ? Math.floor(Math.min(...allItems.map(x => x.startMin)) / 60) : 8;
+    const maxEventHour = allItems.length ? Math.ceil(Math.max(...allItems.map(x => x.endMin)) / 60) : 21;
+    const startHour = Math.min(8, Math.max(0, minEventHour));
+    const endHour = Math.max(21, Math.min(24, maxEventHour));
+    const totalMinutes = (endHour - startHour) * 60;
+    const boardHeight = Math.round(totalMinutes * PX_PER_MIN);
+
+    const root = document.createElement('div');
+    root.className = 'week-scroll';
+    root.style.setProperty('--calendar-height', `${boardHeight}px`);
+    root.style.setProperty('--day-cols', String(dates.length));
+    root.style.setProperty('--hour-px', `${Math.round(60 * PX_PER_MIN)}px`);
+    root.style.setProperty('--half-px', `${Math.round(30 * PX_PER_MIN)}px`);
+
+    const head = document.createElement('div');
+    head.className = 'week-head';
+    const corner = document.createElement('div');
+    corner.textContent = '#';
+    head.append(corner);
+    for (const d of dates) {
+      const cell = document.createElement('div');
+      cell.textContent = weekLabel(d);
+      head.append(cell);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'week-body';
+
+    const axis = document.createElement('div');
+    axis.className = 'week-time-axis';
+    for (let h = startHour; h < endHour; h++) {
+      const pInfo = PERIODS.find(p => p.h === h);
+      const label = document.createElement('div');
+      label.className = 'hour-label';
+      if (pInfo?.lunch) label.classList.add('is-lunch');
+      const pMain = document.createElement('span');
+      pMain.textContent = `${h}~${h + 1}`;
+      const pCode = document.createElement('small');
+      pCode.textContent = pInfo ? pInfo.code : '';
+      label.append(pMain, pCode);
+      axis.append(label);
+    }
+
+    const days = document.createElement('div');
+    days.className = 'week-days';
+    const dayNodes = new Map();
+
+    for (const d of dates) {
+      const dayCol = document.createElement('div');
+      dayCol.className = 'week-day';
+      dayCol.dataset.date = d;
+      dayCol.dataset.weekday = String(pyWeekday(d));
+
+      // 12:00-13:00 午休橫帶
+      if (startHour <= 12 && endHour >= 13) {
+        const lunchBand = document.createElement('div');
+        lunchBand.className = 'lunch-band';
+        lunchBand.style.setProperty('--ev-top', `${Math.round((12 - startHour) * 60 * PX_PER_MIN)}px`);
+        lunchBand.style.setProperty('--ev-height', `${Math.round(60 * PX_PER_MIN)}px`);
+        lunchBand.textContent = '12:00–13:00 午休時段';
+        dayCol.append(lunchBand);
+      }
+
+      dayNodes.set(d, dayCol);
+      days.append(dayCol);
+    }
+
+    for (const d of dates) {
+      const dayCol = dayNodes.get(d);
+      const groups = groupDayOverlaps(allItems.filter(it => it.date === d));
+      for (const grp of groups) {
+        const card = grp.items.length >= 2
+          ? createClusterCard(grp, d, startHour, endHour)
+          : createEventCard(grp.items[0], startHour, endHour);
+        if (card) dayCol.append(card);
+      }
+    }
+
+    body.append(axis, days);
+    root.append(head, body);
+    $('calendar').replaceChildren(root);
+    $('calendar').dataset.startHour = String(startHour);
+    $('calendar').dataset.endHour = String(endHour);
+  }
+
+  function createClusterCard(grp, dateStr, startHour, endHour) {
+    const clampedStart = Math.max(grp.startMin, startHour * 60);
+    const clampedEnd = Math.min(grp.endMin, endHour * 60);
+    if (clampedEnd <= clampedStart) return null;
+
+    const topPx = Math.round((clampedStart - startHour * 60) * PX_PER_MIN);
+    const heightPx = Math.max(46, Math.round((clampedEnd - clampedStart) * PX_PER_MIN) - 2);
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'calendar-event cluster-event';
+    card.style.setProperty('--ev-top', `${topPx}px`);
+    card.style.setProperty('--ev-height', `${heightPx}px`);
+    card.style.setProperty('--ev-left', '0%');
+    card.style.setProperty('--ev-width', '100%');
+
+    const head = document.createElement('div');
+    head.className = 'event-head';
+    const title = document.createElement('strong');
+    title.className = 'event-title';
+    title.textContent = `重疊 ${grp.items.length} 堂課（點擊展開）`;
+    const badge = document.createElement('span');
+    badge.className = 'cluster-count-pill';
+    badge.textContent = `${timeHHMM(grp.startMin)}–${timeHHMM(grp.endMin)}`;
+    head.append(title, badge);
+
+    const preview = document.createElement('div');
+    preview.className = 'cluster-preview';
+    const names = grp.items.slice(0, 2).map(it => `${it.data.title}(${roomShort(it.data.room_id)})`);
+    preview.textContent = grp.items.length > 2 ? `${names.join('、')} 等 ${grp.items.length} 堂` : names.join('、');
+
+    card.append(head, preview);
+    card.addEventListener('click', () => openClusterDialog(grp, dateStr));
+    return card;
+  }
+
+  function openClusterDialog(grp, dateStr) {
+    $('clusterDialogTitle').textContent = `${weekLabel(dateStr)} ${timeHHMM(grp.startMin)}–${timeHHMM(grp.endMin)} 重疊課程（共 ${grp.items.length} 堂）`;
+    $('clusterDialogMeta').textContent = '可直接在下方編輯時間教室、刪除時段，或點「聚焦此課拖曳」單獨於課表拉動與調整時長。';
+    const list = $('clusterDialogList');
+    list.replaceChildren();
+
+    for (const it of grp.items) {
+      const d = it.data;
+      const row = document.createElement('div');
+      row.className = `cluster-item-row is-${it.kind.replace('_', '-')}`;
+
+      const info = document.createElement('div');
+      info.className = 'cluster-item-info';
+
+      const kindLabel = it.kind === 'formal' ? '正式課表' : (it.kind === 'preference' ? '志願草稿' : '待審調課');
+      const titleLine = document.createElement('div');
+      titleLine.className = 'cluster-item-title';
+      const tag = document.createElement('span');
+      tag.className = `cluster-kind-tag is-${it.kind.replace('_', '-')}`;
+      tag.textContent = kindLabel;
+      const nameEl = document.createElement('strong');
+      nameEl.textContent = d.title;
+      titleLine.append(tag, nameEl);
+
+      const metaLine = document.createElement('div');
+      metaLine.className = 'muted';
+      metaLine.textContent = `${roomLabel(d.room_id)} · ${teacherName(d.teacher_id, d.teacher_username)} · ${timeHHMM(it.startMin)}–${timeHHMM(it.endMin)}`;
+      info.append(titleLine, metaLine);
+
+      const btns = document.createElement('div');
+      btns.className = 'cluster-item-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.textContent = canMutateCourse(d) && it.kind !== 'pending_change' ? '編輯 / 詳情' : '查看詳情';
+      editBtn.addEventListener('click', () => {
+        $('clusterDialog').close();
+        openExistingSlotDialog(it);
+      });
+      btns.append(editBtn);
+
+      if (it.kind !== 'pending_change') {
+        const focusBtn = document.createElement('button');
+        focusBtn.type = 'button';
+        focusBtn.className = 'secondary';
+        focusBtn.textContent = '聚焦此課拖曳';
+        focusBtn.addEventListener('click', () => {
+          $('clusterDialog').close();
+          setFocusItem(itemFocusKey(it.kind, d), d.title);
+          message(`已聚焦「${d.title}」，拖曳或調整時長完成後會自動恢復顯示所有課程。`, 'ok');
+        });
+        btns.append(focusBtn);
+      }
+
+      const canDeletePref = it.kind === 'preference' && canMutateCourse(d);
+      const canDeleteFormal = it.kind === 'formal' && me.role === 'admin';
+      if (canDeletePref || canDeleteFormal) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'danger';
+        delBtn.textContent = it.kind === 'preference' ? '刪除志願' : '撤銷時段';
+        delBtn.addEventListener('click', async () => {
+          const ok = await handleDeleteItem(it);
+          if (ok) $('clusterDialog').close();
+        });
+        btns.append(delBtn);
+      }
+
+      row.append(info, btns);
+      list.append(row);
+    }
+
+    $('clusterDialog').showModal();
+  }
+
+  function createEventCard(item, startHour, endHour) {
+    const clampedStart = Math.max(item.startMin, startHour * 60);
+    const clampedEnd = Math.min(item.endMin, endHour * 60);
+    if (clampedEnd <= clampedStart) return null;
+
+    const topPx = Math.round((clampedStart - startHour * 60) * PX_PER_MIN);
+    const heightPx = Math.max(30, Math.round((clampedEnd - clampedStart) * PX_PER_MIN) - 2);
+
+    const card = document.createElement('div');
+    card.className = `calendar-event is-${item.kind.replace('_', '-')}`;
+    card.style.setProperty('--ev-top', `${topPx}px`);
+    card.style.setProperty('--ev-height', `${heightPx}px`);
+    card.style.setProperty('--ev-left', '0%');
+    card.style.setProperty('--ev-width', '100%');
+
+    const d = item.data;
+    const isPendingChange = item.kind === 'pending_change';
+    const isEditableRole = !isPendingChange && canMutateCourse(d);
+    const started = item.kind === 'formal' && new Date(`${item.date}T${d.start_time}`).getTime() <= Date.now();
+    const canDragOrResize = isEditableRole && !started;
+
+    if (!canDragOrResize) card.classList.add('is-locked');
+    if (canDragOrResize) card.classList.add('is-interactive');
+
+    const header = document.createElement('div');
+    header.className = 'event-head';
+
+    const title = document.createElement('strong');
+    title.className = 'event-title';
+    if (isPendingChange) {
+      title.textContent = `[待審調課] ${d.title}`;
+    } else {
+      const prefix = item.kind === 'preference' ? '[志願] ' : '';
+      const lockBadge = !canDragOrResize ? '🔒 ' : '';
+      title.textContent = `${lockBadge}${prefix}${d.title}`;
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'event-actions';
+
+    const infoBtn = document.createElement('button');
+    infoBtn.type = 'button';
+    infoBtn.className = 'event-btn is-info';
+    infoBtn.textContent = 'i';
+    infoBtn.title = '查看詳情 / 編輯時間教室';
+    infoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openExistingSlotDialog(item);
+    });
+    actions.append(infoBtn);
+
+    const canDeletePref = item.kind === 'preference' && canMutateCourse(d);
+    const canDeleteFormal = item.kind === 'formal' && me.role === 'admin';
+    if (canDeletePref || canDeleteFormal) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'event-btn is-del';
+      delBtn.textContent = '刪';
+      delBtn.title = item.kind === 'preference' ? '刪除此志願' : '撤銷此正式課表時段';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await handleDeleteItem(item);
+      });
+      actions.append(delBtn);
+    }
+
+    header.append(title, actions);
+
+    const sub = document.createElement('div');
+    sub.className = 'event-meta';
+    const timeTxt = `${timeHHMM(item.startMin)}–${timeHHMM(item.endMin)}`;
+    sub.textContent = `${roomShort(d.room_id)} · ${teacherName(d.teacher_id, d.teacher_username)} · ${timeTxt}`;
+
+    card.append(header, sub);
+
+    if (canDragOrResize) {
+      const handle = document.createElement('div');
+      handle.className = 'resize-handle';
+      handle.title = '上下拖曳以加長或縮短課時';
+      card.append(handle);
+      attachCardPointerInteractions(card, handle, item);
+    } else {
+      card.addEventListener('click', (e) => {
+        if (!e.target.closest('button')) openExistingSlotDialog(item);
+      });
+    }
+
+    return card;
+  }
+
+  // =========================================================================
+  // Pointer Events 拖曳與縮放引擎（支援 30 分鐘吸附、左右換日、下緣加長縮短）
+  // =========================================================================
+  function snapMinutes(min) {
+    return Math.round(min / 30) * 30;
+  }
+
+  function findDayColumnAt(clientX, clientY) {
+    const els = document.elementsFromPoint(clientX, clientY);
+    for (const el of els) {
+      if (el.classList && el.classList.contains('week-day')) return el;
+    }
+    return null;
+  }
+
+  function makeGhostCard(label) {
+    const ghost = document.createElement('div');
+    ghost.className = 'calendar-event drag-ghost';
+    ghost.textContent = label;
+    return ghost;
+  }
+
+  function attachSidebarDrag(sourceCard, course) {
+    sourceCard.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let ghost = null;
+      let floatingPill = null;
+      let targetDayCol = null;
+      let targetStartMin = 10 * 60;
+      const defaultDuration = 120;
+
+      const onMove = (ev) => {
+        if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        if (!dragging) {
+          dragging = true;
+          sourceCard.classList.add('is-dragging-source');
+          floatingPill = document.createElement('div');
+          floatingPill.className = 'sched-floating-drag';
+          floatingPill.textContent = `拖曳排課：${course.title}`;
+          document.body.append(floatingPill);
+        }
+        floatingPill.style.setProperty('--drag-x', `${ev.clientX + 12}px`);
+        floatingPill.style.setProperty('--drag-y', `${ev.clientY + 12}px`);
+
+        const col = findDayColumnAt(ev.clientX, ev.clientY);
+        if (ghost && ghost.parentElement && ghost.parentElement !== col) ghost.remove();
+        if (!col) { targetDayCol = null; return; }
+        targetDayCol = col;
+
+        const startHour = Number($('calendar').dataset.startHour || 8);
+        const endHour = Number($('calendar').dataset.endHour || 21);
+        const rect = col.getBoundingClientRect();
+        const rawMin = startHour * 60 + ((ev.clientY - rect.top) / PX_PER_MIN);
+        targetStartMin = Math.max(startHour * 60, Math.min(endHour * 60 - 60, snapMinutes(rawMin)));
+        const targetEndMin = Math.min(24 * 60, targetStartMin + defaultDuration);
+
+        if (!ghost) ghost = makeGhostCard('');
+        if (ghost.parentElement !== col) col.append(ghost);
+        ghost.style.setProperty('--ev-top', `${Math.round((targetStartMin - startHour * 60) * PX_PER_MIN)}px`);
+        ghost.style.setProperty('--ev-height', `${Math.round((targetEndMin - targetStartMin) * PX_PER_MIN) - 2}px`);
+        ghost.style.setProperty('--ev-left', '0%');
+        ghost.style.setProperty('--ev-width', '100%');
+        ghost.textContent = `${course.title} · ${timeHHMM(targetStartMin)}–${timeHHMM(targetEndMin)}`;
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', cleanup);
+        sourceCard.classList.remove('is-dragging-source');
+        if (floatingPill) floatingPill.remove();
+        if (ghost) ghost.remove();
+      };
+
+      const onUp = () => {
+        const droppedCol = targetDayCol;
+        const droppedStart = targetStartMin;
+        cleanup();
+        if (!dragging || !droppedCol) return;
+        const droppedDate = droppedCol.dataset.date;
+        openNewSlotDialog(course, {
+          date: droppedDate,
+          weekday: Number(droppedCol.dataset.weekday),
+          startMin: droppedStart,
+          endMin: Math.min(24 * 60, droppedStart + defaultDuration),
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', cleanup);
+    });
+  }
+
+  function attachCardPointerInteractions(card, handle, item) {
+    // 1. 底部拉柄：加長 / 縮短時數
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+
+      const startHour = Number($('calendar').dataset.startHour || 8);
+      const dayCol = card.closest('.week-day');
+      const rect = dayCol.getBoundingClientRect();
+      const origStart = item.startMin;
+      let newEnd = item.endMin;
+      let moved = false;
+
+      card.classList.add('is-resizing');
+      const ghost = makeGhostCard('');
+      ghost.style.setProperty('--ev-top', `${Math.round((origStart - startHour * 60) * PX_PER_MIN)}px`);
+      ghost.style.setProperty('--ev-left', card.style.getPropertyValue('--ev-left') || '0%');
+      ghost.style.setProperty('--ev-width', card.style.getPropertyValue('--ev-width') || '100%');
+      dayCol.append(ghost);
+
+      const onMove = (ev) => {
+        moved = true;
+        const pointerMin = startHour * 60 + ((ev.clientY - rect.top) / PX_PER_MIN);
+        newEnd = Math.max(origStart + 30, Math.min(24 * 60, snapMinutes(pointerMin)));
+        ghost.style.setProperty('--ev-height', `${Math.max(26, Math.round((newEnd - origStart) * PX_PER_MIN) - 2)}px`);
+        const hrs = ((newEnd - origStart) / 60).toFixed(1).replace(/\.0$/, '');
+        ghost.textContent = `${item.data.title} · ${timeHHMM(origStart)}–${timeHHMM(newEnd)} (${hrs}h)`;
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', cleanup);
+        card.classList.remove('is-resizing');
+        ghost.remove();
+      };
+
+      const onUp = async () => {
+        cleanup();
+        if (!moved || newEnd === item.endMin) return;
+        await applyDirectScheduleEdit(item, item.date, origStart, newEnd);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', cleanup);
+    });
+
+    // 2. 整塊卡片拖曳：換星期或換時段
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button') || e.target.closest('.resize-handle')) return;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const duration = item.endMin - item.startMin;
+      const startHour = Number($('calendar').dataset.startHour || 8);
+      const endHour = Number($('calendar').dataset.endHour || 21);
+
+      let dragging = false;
+      let ghost = null;
+      let targetCol = null;
+      let targetStart = item.startMin;
+
+      const onMove = (ev) => {
+        if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        if (!dragging) {
+          dragging = true;
+          card.classList.add('is-dragging-source');
+        }
+        const col = findDayColumnAt(ev.clientX, ev.clientY);
+        if (ghost && ghost.parentElement && ghost.parentElement !== col) ghost.remove();
+        if (!col) { targetCol = null; return; }
+        targetCol = col;
+        const rect = col.getBoundingClientRect();
+        const rawMin = startHour * 60 + ((ev.clientY - rect.top) / PX_PER_MIN) - Math.min(30, duration / 2);
+        targetStart = Math.max(0, Math.min(24 * 60 - duration, snapMinutes(rawMin)));
+        const clampedTop = Math.max(startHour * 60, targetStart);
+        const clampedEnd = Math.min(endHour * 60, targetStart + duration);
+        if (!ghost) ghost = makeGhostCard('');
+        if (ghost.parentElement !== col) col.append(ghost);
+        ghost.style.setProperty('--ev-top', `${Math.round((clampedTop - startHour * 60) * PX_PER_MIN)}px`);
+        ghost.style.setProperty('--ev-height', `${Math.max(26, Math.round((clampedEnd - clampedTop) * PX_PER_MIN) - 2)}px`);
+        ghost.style.setProperty('--ev-left', '0%');
+        ghost.style.setProperty('--ev-width', '100%');
+        ghost.textContent = `${item.data.title} · ${timeHHMM(targetStart)}–${timeHHMM(targetStart + duration)}`;
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', cleanup);
+        card.classList.remove('is-dragging-source');
+        if (ghost) ghost.remove();
+      };
+
+      const onUp = async () => {
+        const finalCol = targetCol;
+        const finalStart = targetStart;
+        const didDrag = dragging;
+        cleanup();
+        if (!didDrag) {
+          openExistingSlotDialog(item);
+          return;
+        }
+        if (!finalCol) return;
+        const newDate = finalCol.dataset.date;
+        if (newDate === item.date && finalStart === item.startMin) return;
+        await applyDirectScheduleEdit(item, newDate, finalStart, finalStart + duration);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', cleanup);
+    });
+  }
+
+  async function applyDirectScheduleEdit(item, newDate, newStartMin, newEndMin) {
+    const d = item.data;
+    if (item.kind === 'preference') {
+      const payload = {
+        room_id: Number(d.room_id),
+        start_date: d.start_date,
+        end_date: d.end_date,
+        weekday: pyWeekday(newDate),
+        start_time: timeHHMMSS(newStartMin),
+        end_time: timeHHMMSS(newEndMin),
+      };
+      // 若拖曳跨出原志願起訖範圍，貼心自動放寬起訖日以免失敗
+      if (newDate < payload.start_date) payload.start_date = newDate;
+      if (newDate > payload.end_date) payload.end_date = newDate;
+      try {
+        await api(`/api/scheduling/courses/${d.course_id}/preferences/${d.preference_id}`, {
+          method: 'PUT',
+          body: json(payload),
+        });
+        setFocusItem(null, '', false);
+        message(`已更新志願「${d.title}」為每週${WEEKDAY_NAMES[payload.weekday]} ${timeHHMM(newStartMin)}–${timeHHMM(newEndMin)}，並已恢復顯示全部課程。`, 'ok');
+        await refreshAll();
+      } catch (e) {
+        message(e.message, 'error');
+      }
+      return;
+    }
+
+    // 正式課表移動或調整長度
+    if (item.kind === 'formal') {
+      const today = dateString(new Date());
+      if (newDate < today) {
+        message('不能把正式課程移至今天以前。', 'error');
+        return;
+      }
+      pendingMove = { event: d, newDate, newStartMin, newEndMin };
+      const isAdmin = me.role === 'admin';
+      $('moveDialogTitle').textContent = isAdmin ? '確認調整正式課程' : '送出調課申請（待管理員審核）';
+      $('moveDescription').textContent = `${d.title}：${d.date} ${String(d.start_time).slice(0, 5)}–${String(d.end_time).slice(0, 5)} → ${newDate} ${timeHHMM(newStartMin)}–${timeHHMM(newEndMin)}`;
+      $('moveScopeHint').textContent = isAdmin
+        ? '管理員身分：變更會立即檢核防撞期並套用正式課表。'
+        : '老師身分：系統將保留原課表並送出調課申請，由管理員審核後生效。';
+      $('moveNoteWrap').classList.toggle('hidden', isAdmin);
+      $('moveNote').value = '';
+      $('moveFuture').disabled = newDate < d.origin_date;
+      $('moveDialog').showModal();
+    }
+  }
+
+  async function submitMove(scope) {
+    const move = pendingMove;
+    if (!move || moveSubmitting) return;
+    moveSubmitting = true;
+    $('moveSingle').disabled = true;
+    $('moveFuture').disabled = true;
+    $('moveDialog').close();
+    pendingMove = null;
+
+    const payload = {
+      scope,
+      effective_date: move.event.origin_date,
+      new_date: move.newDate,
+      new_weekday: pyWeekday(move.newDate),
+      room_id: Number(move.event.room_id),
+      start_time: timeHHMMSS(move.newStartMin),
+      end_time: timeHHMMSS(move.newEndMin),
+      note: me.role === 'admin' ? '管理員於互動課表調整' : ($('moveNote').value.trim() || '老師於互動課表申請調課'),
+    };
+    try {
+      const created = await api(`/api/scheduling/series/${move.event.series_id}/changes`, {
+        method: 'POST',
+        body: json(payload),
+      });
+      if (me.role === 'admin') {
+        await api(`/api/scheduling/changes/${created.change_id}/review`, {
+          method: 'POST',
+          body: json({ status: 'approved', note: '管理員即時套用' }),
+        });
+        message(`已更新正式課表「${move.event.title}」。`, 'ok');
+      } else {
+        message(`已送出調課申請 #${created.change_id}，待管理員審核後生效。`, 'ok');
+      }
+      setFocusItem(null, '', false);
+      await refreshAll();
+    } catch (e) {
+      message(`調整未生效：${e.message}`, 'error');
+      await refreshAll();
+    } finally {
+      moveSubmitting = false;
+      $('moveSingle').disabled = false;
+      $('moveFuture').disabled = false;
+    }
+  }
+
+  async function handleDeleteItem(item) {
+    const d = item.data;
+    if (item.kind === 'preference') {
+      if (!window.confirm(`確定刪除「${d.title}」這筆志願？`)) return false;
+      try {
+        await api(`/api/scheduling/courses/${d.course_id}/preferences/${d.preference_id}`, { method: 'DELETE' });
+        setFocusItem(null, '', false);
+        message('志願已刪除。', 'ok');
+        await refreshAll();
+        return true;
+      } catch (e) { message(e.message, 'error'); return false; }
+    } else if (item.kind === 'formal' && me.role === 'admin') {
+      if (!window.confirm(`確定停用並撤銷「${d.title}」（系列 #${d.series_id}）的正式課表時段？`)) return false;
+      try {
+        await api(`/api/scheduling/series/${d.series_id}`, { method: 'DELETE' });
+        setFocusItem(null, '', false);
+        message(`已撤銷正式課表系列 #${d.series_id} 並釋放教室。`, 'ok');
+        await refreshAll();
+        return true;
+      } catch (e) { message(e.message, 'error'); return false; }
+    }
+    return false;
+  }
+
+  // =========================================================================
+  // 詳情 / 新增 / 精確編輯彈窗 (slotDialog)
+  // =========================================================================
+  function openNewSlotDialog(course, preset) {
+    const startD = $('defaultStartDate').value || preset.date;
+    let endD = $('defaultEndDate').value || addDays(startD, 119);
+    if (preset.date < startD) endD = addDays(preset.date, 119);
+    const effStart = preset.date < startD ? preset.date : startD;
+    const effEnd = preset.date > endD ? preset.date : endD;
+
+    slotDialogState = { mode: 'create', course };
+    $('slotDialogTitle').textContent = `排入課表：${course.title}`;
+    $('slotDialogMeta').textContent = `授課老師：${teacherName(course.teacher_id, course.teacher_username)} · 可設定學期起訖日、教室與時間`;
+    $('slotCourseTitleWrap').classList.add('hidden');
+    $('slotModeWrap').classList.toggle('hidden', me.role !== 'admin');
+    $('slotMode').value = 'preference';
+    $('slotRoom').value = String(defaultRoomId());
+    $('slotDatesGrid').classList.remove('hidden');
+    $('slotSingleDateWrap').classList.add('hidden');
+    $('slotWeekdayWrap').classList.remove('hidden');
+    $('slotScopeWrap').classList.add('hidden');
+    $('slotNoteWrap').classList.add('hidden');
+
+    $('slotStartDate').value = effStart;
+    $('slotEndDate').value = effEnd;
+    $('slotWeekday').value = String(preset.weekday);
+    $('slotStartTime').value = timeHHMM(preset.startMin);
+    $('slotEndTime').value = timeHHMM(preset.endMin);
+
+    setSlotDialogEditable(true, { canConfirm: false, canDeleteCourse: false });
+    $('slotDialog').showModal();
+  }
+
+  function openCourseCreateOrEditDialog(course) {
+    slotDialogState = { mode: 'course_edit', course };
+    $('slotDialogTitle').textContent = `課程設定：${course.title}`;
+    $('slotDialogMeta').textContent = `課程 #${course.course_id} · 授課老師：${teacherName(course.teacher_id, course.teacher_username)}`;
+    $('slotCourseTitleWrap').classList.remove('hidden');
+    $('slotCourseTitle').value = course.title;
+    $('slotModeWrap').classList.add('hidden');
+    $('slotDatesGrid').classList.add('hidden');
+    $('slotSingleDateWrap').classList.add('hidden');
+    $('slotWeekdayWrap').classList.add('hidden');
+    $('slotScopeWrap').classList.add('hidden');
+    $('slotNoteWrap').classList.add('hidden');
+    $('slotRoom').closest('label').classList.add('hidden');
+    $('slotStartTime').closest('.sched-dialog-two-col').classList.add('hidden');
+
+    setSlotDialogEditable(canMutateCourse(course), { canConfirm: false, canDeleteCourse: canMutateCourse(course) });
+    $('slotDialog').showModal();
+  }
+
+  function openExistingSlotDialog(item) {
+    const d = item.data;
+    const editable = canMutateCourse(d);
+    $('slotRoom').closest('label').classList.remove('hidden');
+    $('slotStartTime').closest('.sched-dialog-two-col').classList.remove('hidden');
+    $('slotCourseTitleWrap').classList.add('hidden');
+    $('slotModeWrap').classList.add('hidden');
+
+    if (item.kind === 'preference') {
+      slotDialogState = { mode: 'edit_pref', item };
+      $('slotDialogTitle').textContent = `志願詳情：${d.title}`;
+      $('slotDialogMeta').textContent = `志願 #${d.preference_id} · ${teacherName(d.teacher_id, d.teacher_username)}`;
+      $('slotDatesGrid').classList.remove('hidden');
+      $('slotSingleDateWrap').classList.add('hidden');
+      $('slotWeekdayWrap').classList.remove('hidden');
+      $('slotScopeWrap').classList.add('hidden');
+      $('slotNoteWrap').classList.add('hidden');
+
+      $('slotRoom').value = String(d.room_id);
+      $('slotStartDate').value = d.start_date;
+      $('slotEndDate').value = d.end_date;
+      $('slotWeekday').value = String(d.weekday);
+      $('slotStartTime').value = String(d.start_time).slice(0, 5);
+      $('slotEndTime').value = String(d.end_time).slice(0, 5);
+      setSlotDialogEditable(editable, { canConfirm: me.role === 'admin', canDeleteCourse: false, canDeleteSlot: editable, deleteSlotLabel: '刪除此志願' });
+    } else if (item.kind === 'formal') {
+      slotDialogState = { mode: 'edit_formal', item };
+      $('slotDialogTitle').textContent = `正式課表：${d.title}`;
+      $('slotDialogMeta').textContent = `系列 #${d.series_id} · ${teacherName(d.teacher_id, d.teacher_username)} · 該門課區間 ${d.start_date}～${d.end_date}`;
+      $('slotDatesGrid').classList.add('hidden');
+      $('slotSingleDateWrap').classList.remove('hidden');
+      $('slotWeekdayWrap').classList.add('hidden');
+      $('slotScopeWrap').classList.remove('hidden');
+      $('slotNoteWrap').classList.toggle('hidden', me.role === 'admin');
+
+      $('slotRoom').value = String(d.room_id);
+      $('slotEffectiveDate').value = d.origin_date;
+      $('slotNewDate').value = d.date;
+      $('slotScope').value = 'single';
+      $('slotStartTime').value = String(d.start_time).slice(0, 5);
+      $('slotEndTime').value = String(d.end_time).slice(0, 5);
+      $('slotNote').value = '';
+      setSlotDialogEditable(editable, { canConfirm: false, canDeleteCourse: false, canDeleteSlot: me.role === 'admin', deleteSlotLabel: '撤銷此正式時段' });
+    } else if (item.kind === 'pending_change') {
+      slotDialogState = { mode: 'view_pending', item };
+      $('slotDialogTitle').textContent = `待審調課申請 #${d.change_id}`;
+      $('slotDialogMeta').textContent = `${d.title}（${d.scope === 'single' ? '單次' : '後續每週'}）· 原 ${d.effective_date} → ${d.new_date} · ${d.note || '無備註'}`;
+      $('slotDatesGrid').classList.add('hidden');
+      $('slotSingleDateWrap').classList.remove('hidden');
+      $('slotWeekdayWrap').classList.add('hidden');
+      $('slotScopeWrap').classList.add('hidden');
+      $('slotNoteWrap').classList.add('hidden');
+      $('slotRoom').value = String(d.room_id);
+      $('slotEffectiveDate').value = d.effective_date;
+      $('slotNewDate').value = d.new_date;
+      $('slotStartTime').value = String(d.start_time).slice(0, 5);
+      $('slotEndTime').value = String(d.end_time).slice(0, 5);
+      setSlotDialogEditable(false, { canConfirm: false, canDeleteCourse: false });
+    }
+    $('slotDialog').showModal();
+  }
+
+  function slotDialogError(text = '') {
+    const el = $('slotDialogError');
+    if (!text) { el.textContent = ''; el.classList.add('hidden'); return; }
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  function setSlotDialogEditable(editable, opts) {
+    slotDialogError('');
+    const m = slotDialogState?.mode;
+    const isCourseEdit = m === 'course_edit';
+    const isDatesMode = m === 'create' || m === 'edit_pref';
+    const isSingleDateMode = m === 'edit_formal' || m === 'view_pending';
+
+    $('slotRoom').closest('label').classList.toggle('hidden', isCourseEdit);
+    $('slotStartTime').closest('.sched-dialog-two-col').classList.toggle('hidden', isCourseEdit);
+
+    $('slotCourseTitle').disabled = !editable || !isCourseEdit;
+    $('slotMode').disabled = !editable || m !== 'create';
+    $('slotRoom').disabled = !editable || isCourseEdit;
+    $('slotStartDate').disabled = !editable || !isDatesMode;
+    $('slotEndDate').disabled = !editable || !isDatesMode;
+    $('slotWeekday').disabled = !editable || !isDatesMode;
+    $('slotNewDate').disabled = !editable || !isSingleDateMode;
+    $('slotNewDate').required = editable && isSingleDateMode;
+    $('slotScope').disabled = !editable || m !== 'edit_formal';
+    $('slotStartTime').disabled = !editable || isCourseEdit;
+    $('slotEndTime').disabled = !editable || isCourseEdit;
+    $('slotNote').disabled = !editable || m !== 'edit_formal';
+
+    $('slotSaveBtn').classList.toggle('hidden', !editable);
+    $('slotConfirmBtn').classList.toggle('hidden', !opts.canConfirm);
+    $('slotDeleteSlotBtn').classList.toggle('hidden', !opts.canDeleteSlot);
+    if (opts.deleteSlotLabel) $('slotDeleteSlotBtn').textContent = opts.deleteSlotLabel;
+    $('slotDeleteCourseBtn').classList.toggle('hidden', !opts.canDeleteCourse);
+  }
+
+  $('slotDialogForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!slotDialogState) return;
+    try {
+      if (slotDialogState.mode === 'course_edit') {
+        const c = slotDialogState.course;
+        await api(`/api/scheduling/courses/${c.course_id}`, {
+          method: 'PUT',
+          body: json({ title: $('slotCourseTitle').value.trim() }),
+        });
+        message('課程名稱已更新。', 'ok');
+      } else if (slotDialogState.mode === 'create') {
+        const c = slotDialogState.course;
+        const payload = {
+          room_id: Number($('slotRoom').value),
+          start_date: $('slotStartDate').value,
+          end_date: $('slotEndDate').value,
+          weekday: Number($('slotWeekday').value),
+          start_time: $('slotStartTime').value,
+          end_time: $('slotEndTime').value,
+        };
+        const isSeries = me.role === 'admin' && $('slotMode').value === 'series';
+        const url = isSeries
+          ? `/api/scheduling/courses/${c.course_id}/series`
+          : `/api/scheduling/courses/${c.course_id}/preferences`;
+        await api(url, { method: 'POST', body: json(payload) });
+        message(isSeries ? `已正式排定「${c.title}」。` : `已為「${c.title}」新增志願。`, 'ok');
+      } else if (slotDialogState.mode === 'edit_pref') {
+        const d = slotDialogState.item.data;
+        const payload = {
+          room_id: Number($('slotRoom').value),
+          start_date: $('slotStartDate').value,
+          end_date: $('slotEndDate').value,
+          weekday: Number($('slotWeekday').value),
+          start_time: $('slotStartTime').value,
+          end_time: $('slotEndTime').value,
+        };
+        await api(`/api/scheduling/courses/${d.course_id}/preferences/${d.preference_id}`, {
+          method: 'PUT',
+          body: json(payload),
+        });
+        message(`已更新志願「${d.title}」。`, 'ok');
+      } else if (slotDialogState.mode === 'edit_formal') {
+        const d = slotDialogState.item.data;
+        const newDate = $('slotNewDate').value;
+        const payload = {
+          scope: $('slotScope').value,
+          effective_date: d.origin_date,
+          new_date: newDate,
+          new_weekday: pyWeekday(newDate),
+          room_id: Number($('slotRoom').value),
+          start_time: $('slotStartTime').value,
+          end_time: $('slotEndTime').value,
+          note: me.role === 'admin' ? '管理員於詳情頁調整' : ($('slotNote').value.trim() || '老師申請調課'),
+        };
+        const created = await api(`/api/scheduling/series/${d.series_id}/changes`, {
+          method: 'POST',
+          body: json(payload),
+        });
+        if (me.role === 'admin') {
+          await api(`/api/scheduling/changes/${created.change_id}/review`, {
+            method: 'POST',
+            body: json({ status: 'approved', note: '管理員即時套用' }),
+          });
+          message(`已更新正式課表「${d.title}」。`, 'ok');
+        } else {
+          message(`已送出調課申請 #${created.change_id}，待管理員核准。`, 'ok');
+        }
+      }
+      setFocusItem(null, '', false);
+      $('slotDialog').close();
+      await refreshAll();
+    } catch (err) {
+      slotDialogError(err.message);
+      message(err.message, 'error');
+    }
   });
-  $('logoutButton').addEventListener('click',async()=>{
-    try{await api('/api/auth/logout',{method:'POST'});}catch(e){message(`登出時無法連線：${e.message}`,'error');}
-    token='';me=null;$('workspace').classList.add('hidden');$('adminPanel').classList.add('hidden');$('identity').textContent='請用已核准的帳號登入。';$('username').disabled=false;$('passwordField').classList.remove('hidden');$('logoutButton').classList.add('hidden');$('loginButton').classList.remove('hidden');$('loginForm').reset();message('已登出。');
+
+  $('slotConfirmBtn').addEventListener('click', async () => {
+    if (slotDialogState?.mode !== 'edit_pref') return;
+    const d = slotDialogState.item.data;
+    try {
+      await api(`/api/scheduling/courses/${d.course_id}/preferences/${d.preference_id}/confirm`, { method: 'POST' });
+      setFocusItem(null, '', false);
+      $('slotDialog').close();
+      message(`已將「${d.title}」志願排定為正式課表！`, 'ok');
+      await refreshAll();
+    } catch (err) {
+      slotDialogError(err.message);
+      message(err.message, 'error');
+    }
   });
-  $('courseForm').addEventListener('submit',async(e)=>{e.preventDefault();try{const data={title:$('courseTitle').value};if(me.role==='admin'){if(!$('courseTeacher').value)throw new Error('請先建立並核准一位老師帳號。');data.teacher_id=Number($('courseTeacher').value);}await api('/api/scheduling/courses',{method:'POST',body:json(data)});$('courseTitle').value='';await loadCourses();message('課程已新增。','ok');}catch(err){message(err.message,'error');}});
-  $('preferenceForm').addEventListener('submit',async(e)=>{e.preventDefault();const cid=$('preferenceCourse').value;const data={room_id:Number($('room').value),start_date:$('startDate').value,end_date:$('endDate').value,weekday:Number($('weekday').value),start_time:$('startTime').value,end_time:$('endTime').value};const duplicate=preferenceRows.some(p=>Number(p.preference_id)!==Number(editingPreferenceId)&&Number(p.room_id)===data.room_id&&p.start_date===data.start_date&&p.end_date===data.end_date&&Number(p.weekday)===data.weekday&&String(p.start_time).slice(0,5)===data.start_time&&String(p.end_time).slice(0,5)===data.end_time);if(duplicate){preferenceMessage('這個課程已經有完全相同的志願，請勿重複送出。');return;}try{const wasEditing=editingPreferenceId!==null;const path=`/api/scheduling/courses/${cid}/preferences${wasEditing?`/${editingPreferenceId}`:''}`;await api(path,{method:wasEditing?'PUT':'POST',body:json(data)});resetPreferenceEdit();await loadPreferences();preferenceMessage(wasEditing?'志願已更新。':'志願已送出。','ok');}catch(err){preferenceMessage(err.message);}});
-  $('cancelPreferenceEdit').addEventListener('click',()=>{resetPreferenceEdit();$('preferenceMessage').className='status hidden';});
-  $('preferenceCourse').addEventListener('change',()=>{resetPreferenceEdit();loadPreferences().catch(e=>message(e.message,'error'));});
-  $('loadCalendar').addEventListener('click',()=>loadCalendar().catch(e=>message(e.message,'error')));
-  $('prevWeek').addEventListener('click',()=>{$('weekStart').value=addDays($('weekStart').value,-7);loadCalendar().catch(e=>message(e.message,'error'));});
-  $('nextWeek').addEventListener('click',()=>{$('weekStart').value=addDays($('weekStart').value,7);loadCalendar().catch(e=>message(e.message,'error'));});
-  $('moveSingle').addEventListener('click',()=>submitMove('single'));
-  $('moveFuture').addEventListener('click',()=>submitMove('future'));
-  $('moveCancel').addEventListener('click',()=>{$('moveDialog').close();pendingMove=null;draggedEvent=null;});
-  $('loadConflicts').addEventListener('click',async()=>{try{const d=await api(`/api/scheduling/conflicts?week_start=${encodeURIComponent($('conflictWeek').value)}&source=formal`);$('conflicts').replaceChildren();if(!d.conflicts.length)appendItem($('conflicts'),'沒有正式課表衝突。',null);for(const c of d.conflicts)appendItem($('conflicts'),`${c.first.date}｜${c.kinds.join('、')} 衝突｜課程 ${c.first.course_id} 與 ${c.second.course_id}`,null);message('衝突檢查完成。','ok');}catch(e){message(e.message,'error');}});
-  const today=new Date();const localToday=new Date(today.getFullYear(),today.getMonth(),today.getDate());const monday=new Date(localToday);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);$('weekStart').value=dateString(monday);$('conflictWeek').value=$('weekStart').value;
-  loadWorkspace().catch(()=>{});
+
+  $('slotDeleteSlotBtn').addEventListener('click', async () => {
+    if (!slotDialogState?.item) return;
+    const ok = await handleDeleteItem(slotDialogState.item);
+    if (ok) $('slotDialog').close();
+  });
+
+  $('slotDeleteCourseBtn').addEventListener('click', async () => {
+    if (slotDialogState?.mode !== 'course_edit') return;
+    const c = slotDialogState.course;
+    if (!window.confirm(`確定刪除或停用整門課程「${c.title}」？`)) return;
+    try {
+      await api(`/api/scheduling/courses/${c.course_id}`, { method: 'DELETE' });
+      setFocusItem(null, '', false);
+      $('slotDialog').close();
+      message(`課程「${c.title}」已刪除或停用。`, 'ok');
+      await refreshAll();
+    } catch (err) {
+      slotDialogError(err.message);
+      message(err.message, 'error');
+    }
+  });
+
+  $('slotCancelBtn').addEventListener('click', () => $('slotDialog').close());
+
+  // =========================================================================
+  // 純前端 <canvas> 下載課表圖檔 (PNG)
+  // =========================================================================
+  function exportSchedulePng() {
+    const start = $('weekStart').value;
+    const items = visibleBoardItems();
+    const showWeekend = $('showWeekend').checked || items.some(it => { const w = pyWeekday(it.date); return w === 5 || w === 6; });
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, i);
+      const wd = pyWeekday(d);
+      if (!showWeekend && (wd === 5 || wd === 6)) continue;
+      dates.push(d);
+    }
+
+    const startHour = Number($('calendar').dataset.startHour || 8);
+    const endHour = Number($('calendar').dataset.endHour || 21);
+    const axisW = 90;
+    const colW = 210;
+    const headH = 52;
+    const titleH = 74;
+    const hourH = 56;
+    const canvasW = axisW + colW * dates.length + 24;
+    const canvasH = titleH + headH + (endHour - startHour) * hourH + 24;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW * 2;
+    canvas.height = canvasH * 2;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    // Title
+    ctx.fillStyle = '#000000';
+    ctx.font = '900 22px system-ui, sans-serif';
+    const roomTxt = $('filterRoom').value === 'all' ? '全部教室' : roomLabel($('filterRoom').value);
+    ctx.fillText(`1151 管院週課表｜${start} 起 (${roomTxt})`, 16, 36);
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillStyle = '#333333';
+    ctx.fillText(`匯出者：${me.username}｜包含顯示圖層`, 16, 58);
+
+    const ox = 12;
+    const oy = titleH;
+    // Header row
+    ctx.fillStyle = '#FFDE00';
+    ctx.fillRect(ox, oy, axisW + colW * dates.length, headH);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox, oy, axisW + colW * dates.length, headH);
+    ctx.fillStyle = '#000000';
+    ctx.font = '800 14px system-ui, sans-serif';
+    ctx.fillText('#', ox + 36, oy + 31);
+    dates.forEach((d, idx) => {
+      const x = ox + axisW + idx * colW;
+      ctx.beginPath(); ctx.moveTo(x, oy); ctx.lineTo(x, oy + (endHour - startHour) * hourH + headH); ctx.stroke();
+      ctx.fillText(weekLabel(d), x + 14, oy + 31);
+    });
+
+    // Grid & Lunch
+    for (let h = startHour; h < endHour; h++) {
+      const y = oy + headH + (h - startHour) * hourH;
+      if (h === 12) {
+        ctx.fillStyle = '#A7F3D0';
+        ctx.fillRect(ox + axisW, y, colW * dates.length, hourH);
+      } else {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(ox + axisW, y, colW * dates.length, hourH);
+      }
+      ctx.fillStyle = '#FFF8D6';
+      ctx.fillRect(ox, y, axisW, hourH);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(ox, y); ctx.lineTo(ox + axisW + colW * dates.length, y); ctx.stroke();
+      ctx.fillStyle = '#000000';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(`${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`, ox + 8, y + 32);
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox, oy + headH, axisW + colW * dates.length, (endHour - startHour) * hourH);
+
+    // Events (重疊 >= 2 堂時繪製聚合卡以免文字擠壓)
+    const colorMap = { formal: '#93C5FD', preference: '#FF90E8', pending_change: '#FFDE00' };
+    dates.forEach((d, idx) => {
+      const groups = groupDayOverlaps(items.filter(it => it.date === d));
+      for (const grp of groups) {
+        const y1 = oy + headH + ((Math.max(grp.startMin, startHour * 60) - startHour * 60) / 60) * hourH + 2;
+        const y2 = oy + headH + ((Math.min(grp.endMin, endHour * 60) - startHour * 60) / 60) * hourH - 2;
+        const x = ox + axisW + idx * colW + 3;
+        const w = colW - 8;
+        if (grp.items.length >= 2) {
+          ctx.fillStyle = '#FFDE00';
+          ctx.fillRect(x, y1, w, Math.max(44, y2 - y1));
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, y1, w, Math.max(44, y2 - y1));
+          ctx.fillStyle = '#000000';
+          ctx.font = '900 12px system-ui, sans-serif';
+          ctx.fillText(`重疊 ${grp.items.length} 堂課`, x + 6, y1 + 16);
+          ctx.font = '600 11px system-ui, sans-serif';
+          const names = grp.items.slice(0, 2).map(it => `${it.data.title}(${roomShort(it.data.room_id)})`).join('、');
+          ctx.fillText(names.slice(0, 22), x + 6, y1 + 33);
+        } else {
+          const it = grp.items[0];
+          ctx.fillStyle = colorMap[it.kind] || '#FFFFFF';
+          ctx.fillRect(x, y1, w, Math.max(24, y2 - y1));
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, y1, w, Math.max(24, y2 - y1));
+          ctx.fillStyle = '#000000';
+          ctx.font = '800 12px system-ui, sans-serif';
+          ctx.fillText(it.data.title.slice(0, 14), x + 6, y1 + 16);
+          ctx.font = '600 11px system-ui, sans-serif';
+          ctx.fillText(`${roomShort(it.data.room_id)} ${timeHHMM(it.startMin)}-${timeHHMM(it.endMin)}`, x + 6, y1 + 32);
+        }
+      }
+    });
+
+    const a = document.createElement('a');
+    a.download = `schedule-${start}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  }
+
+  // =========================================================================
+  // 認證與事件初始化
+  // =========================================================================
+  async function loadWorkspace() {
+    me = await api('/api/auth/me');
+    if (me.role !== 'teacher' && me.role !== 'admin') {
+      $('identity').textContent = `已登入：${me.username}（學生）。志願排課僅限老師與管理員使用。`;
+      $('workspace').classList.add('hidden');
+      $('heroActions').classList.add('hidden');
+      message('學生帳號無法使用排課管理工作區，請使用空間借用功能。', 'error');
+      return;
+    }
+    const roleLabel = me.role === 'admin' ? '管理員（可自由排定與調整全院課表）' : '老師（可自由拖曳／伸縮自己的志願，調整正式課則送審）';
+    $('identity').textContent = `已登入：${me.username}｜${roleLabel}`;
+    $('workspace').classList.remove('hidden');
+    $('heroActions').classList.remove('hidden');
+    $('adminPanel').classList.toggle('hidden', me.role !== 'admin');
+    $('logoutButton').classList.remove('hidden');
+    $('loginButton').classList.add('hidden');
+    $('username').disabled = true;
+    $('passwordField').classList.add('hidden');
+    $('courseTeacherField').classList.toggle('hidden', me.role !== 'admin');
+    $('courseTeacher').required = me.role === 'admin';
+
+    if (me.role === 'admin') {
+      teacherRows = await api('/api/scheduling/teachers');
+    }
+    roomRows = await api('/api/rooms');
+    await refreshAll();
+    message('', '');
+  }
+
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('loginButton').disabled = true;
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: json({ username: $('username').value.trim(), password: $('password').value }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail || `HTTP ${response.status}`);
+      token = data.access_token;
+      $('password').value = '';
+      await loadWorkspace();
+    } catch (e) {
+      token = ''; me = null;
+      $('workspace').classList.add('hidden');
+      $('heroActions').classList.add('hidden');
+      $('identity').textContent = '請用已核准的老師或管理員帳號登入。';
+      message(`登入失敗：${e.message}`, 'error');
+    } finally {
+      $('loginButton').disabled = false;
+    }
+  });
+
+  $('logoutButton').addEventListener('click', async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+    token = ''; me = null;
+    $('workspace').classList.add('hidden');
+    $('heroActions').classList.add('hidden');
+    $('adminPanel').classList.add('hidden');
+    $('identity').textContent = '已登出，請重新登入。';
+    $('username').disabled = false;
+    $('passwordField').classList.remove('hidden');
+    $('logoutButton').classList.add('hidden');
+    $('loginButton').classList.remove('hidden');
+    $('loginForm').reset();
+    message('已登出排課介面。');
+  });
+
+  $('courseForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const data = { title: $('courseTitle').value.trim() };
+      if (me.role === 'admin') {
+        if (!$('courseTeacher').value) throw new Error('請先建立並核准一位老師帳號。');
+        data.teacher_id = Number($('courseTeacher').value);
+      }
+      await api('/api/scheduling/courses', { method: 'POST', body: json(data) });
+      $('courseTitle').value = '';
+      message('課程已建立，請從左側拖入週課表或按 + 排入時段。', 'ok');
+      await refreshAll();
+    } catch (err) {
+      message(err.message, 'error');
+    }
+  });
+
+  $('sidebarSearch').addEventListener('input', renderSidebarAndUnscheduled);
+  $('sidebarFilter').addEventListener('change', renderSidebarAndUnscheduled);
+  for (const id of ['filterRoom', 'filterTeacher', 'layerFormal', 'layerPreference', 'layerPending', 'showWeekend']) {
+    $(id).addEventListener('change', renderBoard);
+  }
+
+  $('weekStart').addEventListener('change', () => loadCalendar().catch(e => message(e.message, 'error')));
+  $('prevWeek').addEventListener('click', () => { $('weekStart').value = addDays($('weekStart').value, -7); loadCalendar().catch(e => message(e.message, 'error')); });
+  $('nextWeek').addEventListener('click', () => { $('weekStart').value = addDays($('weekStart').value, 7); loadCalendar().catch(e => message(e.message, 'error')); });
+  $('todayWeek').addEventListener('click', () => {
+    const t = new Date(); const m = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    m.setDate(m.getDate() - (m.getDay() + 6) % 7);
+    $('weekStart').value = dateString(m);
+    loadCalendar().catch(e => message(e.message, 'error'));
+  });
+  $('refreshAllBtn').addEventListener('click', () => refreshAll().then(() => message('已重新同步課表。', 'ok')).catch(e => message(e.message, 'error')));
+  $('exportPngBtn').addEventListener('click', exportSchedulePng);
+  $('toggleSidebarBtn').addEventListener('click', () => {
+    const collapsed = $('schedLayout').classList.toggle('is-collapsed');
+    $('toggleSidebarBtn').textContent = collapsed ? '» 展開選課欄' : '« 收合選課欄';
+  });
+  $('clearFocusBtn').addEventListener('click', () => { setFocusItem(null, ''); message('', ''); });
+  $('bannerClearFocusBtn').addEventListener('click', () => { setFocusItem(null, ''); message('', ''); });
+  $('clusterCloseBtn').addEventListener('click', () => $('clusterDialog').close());
+
+  $('moveSingle').addEventListener('click', () => submitMove('single'));
+  $('moveFuture').addEventListener('click', () => submitMove('future'));
+  $('moveCancel').addEventListener('click', () => { $('moveDialog').close(); pendingMove = null; });
+
+  $('loadConflicts').addEventListener('click', async () => {
+    try {
+      const d = await api(`/api/scheduling/conflicts?week_start=${encodeURIComponent($('conflictWeek').value)}&source=formal`);
+      const box = $('conflicts');
+      box.replaceChildren();
+      if (!d.conflicts.length) {
+        const ok = document.createElement('div');
+        ok.className = 'item muted';
+        ok.textContent = '本週正式課表與空間借用無任何衝突。';
+        box.append(ok);
+      } else {
+        for (const c of d.conflicts) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          const secondTxt = c.second.booking_id ? `借用單 #${c.second.booking_id}` : `課程 #${c.second.course_id}`;
+          row.textContent = `${c.first.date}｜${c.kinds.join('、')} 衝突｜課程 #${c.first.course_id} 與 ${secondTxt}`;
+          box.append(row);
+        }
+      }
+      message('衝突檢查完成。', 'ok');
+    } catch (e) { message(e.message, 'error'); }
+  });
+
+  // 初始化預設日期（本週一 & 預設學期範圍）
+  const today = new Date();
+  const localToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const monday = new Date(localToday);
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+  const mondayStr = dateString(monday);
+  $('weekStart').value = mondayStr;
+  $('conflictWeek').value = mondayStr;
+  $('defaultStartDate').value = mondayStr;
+  $('defaultEndDate').value = addDays(mondayStr, 119);
+
+  loadWorkspace().catch(() => {});
 })();
 </script>
 {% endblock %}
