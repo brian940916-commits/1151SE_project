@@ -1,5 +1,11 @@
 # 1151 軟體工程學期專案
 
+## 團隊共用測試站
+
+**請大家統一使用這個網址進行線上功能測試：** <https://1151-se-project-five.vercel.app/spaces>
+
+開啟連結即可瀏覽教室，無須在本機啟動服務。測試預約、審核或志願排課時，請從導覽列點選「登入」，使用下方的 [Demo 帳號](#demo-登入)切換角色。
+
 **組員開工前必讀**　[純 Python 全端重構協作契約](docs/refactor-contracts.md)列出共用技術、登入方式、樣板和目錄。[團隊開發規範](docs/team-guidelines.md)記錄分工、共用資料與業務規則。
 
 ## Demo 登入
@@ -12,8 +18,15 @@
 | 老師 | `teacher` | `teacher40148` |
 | 學生 | `student` | `student93971` |
 
+## 測試站如何串接
 
-展示者可在本機專案根目錄的 `README.demo.local.md` 查閱完整帳密。組員需要密碼時，請向展示者私下索取。
+網站部署在 **Vercel**，由 **FastAPI** 處理網頁與 API 請求，資料儲存在 **Neon PostgreSQL**。以開啟教室清單為例：
+
+1. **接收請求**：瀏覽器開啟 `/spaces` 時，Vercel 依照 [vercel.json](vercel.json) 將請求轉交給 Python 入口 [api/index.py](api/index.py)，由 FastAPI 找到對應的路由。
+2. **查詢資料**：[教室清單路由](api/app/routers/spaces.py) 透過 [資料庫連線模組](api/app/db.py) 查詢 `rooms` 資料表。後端從環境變數 `DATABASE_URL` 讀取 Neon 連線字串，使用 SQLAlchemy 管理連線池，並透過 psycopg 執行 SQL。
+3. **顯示網頁**：FastAPI 將查詢結果依樓層分組，交給 Jinja2 套用 [教室清單樣板](templates/spaces/list.html)，再將產生的 HTML 回傳給瀏覽器。
+
+測試站共用同一個資料庫。測試借用審核時，可先用學生帳號送出申請，再換管理員帳號到同一個網址查看並審核該筆申請。
 
 ## 專案功能
 
