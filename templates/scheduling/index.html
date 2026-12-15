@@ -269,6 +269,16 @@
   <div id="clusterDialogList" class="sched-cluster-list"></div>
 </dialog>
 
+<!-- 重疊課程游標懸停側邊快速清單 -->
+<div id="clusterHoverPopover" class="sched-hover-popover hidden" role="region" aria-label="重疊課程快速預覽">
+  <div class="sched-hover-head">
+    <strong id="clusterHoverTitle">重疊課程</strong>
+    <span id="clusterHoverCount" class="cluster-count-pill"></span>
+  </div>
+  <p class="sched-hover-sub">可直接編輯、刪除或聚焦單一課程拖曳，點擊方塊亦可開啟完整清單。</p>
+  <div id="clusterHoverList" class="sched-hover-list"></div>
+</div>
+
 <script>
 (() => {
   const csrfToken = {{ csrf|tojson }};
@@ -281,6 +291,8 @@
   let moveSubmitting = false;
   let slotDialogState = null;
   let focusedItemKey = null;
+  let clusterHoverTimer = null;
+  let activeClusterCard = null;
 
   const PERIODS = [
     { h: 8, code: 'a' }, { h: 9, code: 'b' }, { h: 10, code: 'c' }, { h: 11, code: 'd' },
@@ -690,6 +702,7 @@
   }
 
   function renderBoard() {
+    hideClusterHover(true);
     const start = $('weekStart').value;
     const allItems = visibleBoardItems();
 
@@ -823,8 +836,141 @@
     preview.textContent = grp.items.length > 2 ? `${names.join('、')} 等 ${grp.items.length} 堂` : names.join('、');
 
     card.append(head, preview);
-    card.addEventListener('click', () => openClusterDialog(grp, dateStr));
+    card.addEventListener('mouseenter', () => showClusterHover(card, grp, dateStr));
+    card.addEventListener('focus', () => showClusterHover(card, grp, dateStr));
+    card.addEventListener('mouseleave', () => scheduleHideClusterHover());
+    card.addEventListener('blur', (e) => {
+      if (!e.relatedTarget || !$('clusterHoverPopover').contains(e.relatedTarget)) {
+        scheduleHideClusterHover();
+      }
+    });
+    card.addEventListener('click', () => {
+      hideClusterHover(true);
+      openClusterDialog(grp, dateStr);
+    });
     return card;
+  }
+
+  function hideClusterHover(immediate = false) {
+    if (clusterHoverTimer) {
+      clearTimeout(clusterHoverTimer);
+      clusterHoverTimer = null;
+    }
+    if (immediate) {
+      $('clusterHoverPopover').classList.add('hidden');
+      $('clusterHoverList').replaceChildren();
+      activeClusterCard = null;
+    }
+  }
+
+  function scheduleHideClusterHover(delayMs = 160) {
+    if (clusterHoverTimer) clearTimeout(clusterHoverTimer);
+    clusterHoverTimer = setTimeout(() => hideClusterHover(true), delayMs);
+  }
+
+  function positionClusterHover(card) {
+    const pop = $('clusterHoverPopover');
+    const cardRect = card.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const gap = 10;
+    const pad = 12;
+
+    let x = cardRect.right + gap;
+    if (x + popRect.width > window.innerWidth - pad) {
+      const leftSide = cardRect.left - popRect.width - gap;
+      x = leftSide >= pad ? leftSide : Math.max(pad, window.innerWidth - popRect.width - pad);
+    }
+    let y = cardRect.top;
+    if (y + popRect.height > window.innerHeight - pad) {
+      y = Math.max(pad, window.innerHeight - popRect.height - pad);
+    }
+    y = Math.max(pad, y);
+
+    pop.style.setProperty('--pop-x', `${Math.round(x)}px`);
+    pop.style.setProperty('--pop-y', `${Math.round(y)}px`);
+  }
+
+  function buildClusterItemRow(it, onDismiss) {
+    const d = it.data;
+    const row = document.createElement('div');
+    row.className = `cluster-item-row is-${it.kind.replace('_', '-')}`;
+
+    const info = document.createElement('div');
+    info.className = 'cluster-item-info';
+
+    const kindLabel = it.kind === 'formal' ? '正式課表' : (it.kind === 'preference' ? '志願草稿' : '待審調課');
+    const titleLine = document.createElement('div');
+    titleLine.className = 'cluster-item-title';
+    const tag = document.createElement('span');
+    tag.className = `cluster-kind-tag is-${it.kind.replace('_', '-')}`;
+    tag.textContent = kindLabel;
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = d.title;
+    titleLine.append(tag, nameEl);
+
+    const metaLine = document.createElement('div');
+    metaLine.className = 'muted';
+    metaLine.textContent = `${roomLabel(d.room_id)} · ${teacherName(d.teacher_id, d.teacher_username)} · ${timeHHMM(it.startMin)}–${timeHHMM(it.endMin)}`;
+    info.append(titleLine, metaLine);
+
+    const btns = document.createElement('div');
+    btns.className = 'cluster-item-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.textContent = canMutateCourse(d) && it.kind !== 'pending_change' ? '編輯 / 詳情' : '查看詳情';
+    editBtn.addEventListener('click', () => {
+      if (onDismiss) onDismiss();
+      openExistingSlotDialog(it);
+    });
+    btns.append(editBtn);
+
+    if (it.kind !== 'pending_change') {
+      const focusBtn = document.createElement('button');
+      focusBtn.type = 'button';
+      focusBtn.className = 'secondary';
+      focusBtn.textContent = '聚焦此課拖曳';
+      focusBtn.addEventListener('click', () => {
+        if (onDismiss) onDismiss();
+        setFocusItem(itemFocusKey(it.kind, d), d.title);
+        message(`已聚焦「${d.title}」，拖曳或調整時長完成後會自動恢復顯示所有課程。`, 'ok');
+      });
+      btns.append(focusBtn);
+    }
+
+    const canDeletePref = it.kind === 'preference' && canMutateCourse(d);
+    const canDeleteFormal = it.kind === 'formal' && me.role === 'admin';
+    if (canDeletePref || canDeleteFormal) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger';
+      delBtn.textContent = it.kind === 'preference' ? '刪除志願' : '撤銷時段';
+      delBtn.addEventListener('click', async () => {
+        const ok = await handleDeleteItem(it);
+        if (ok && onDismiss) onDismiss();
+      });
+      btns.append(delBtn);
+    }
+
+    row.append(info, btns);
+    return row;
+  }
+
+  function showClusterHover(card, grp, dateStr) {
+    hideClusterHover(false);
+    activeClusterCard = card;
+    $('clusterHoverTitle').textContent = `${weekLabel(dateStr)} ${timeHHMM(grp.startMin)}–${timeHHMM(grp.endMin)}`;
+    $('clusterHoverCount').textContent = `${grp.items.length} 堂重疊`;
+
+    const list = $('clusterHoverList');
+    list.replaceChildren();
+    for (const it of grp.items) {
+      list.append(buildClusterItemRow(it, () => hideClusterHover(true)));
+    }
+
+    const pop = $('clusterHoverPopover');
+    pop.classList.remove('hidden');
+    positionClusterHover(card);
   }
 
   function openClusterDialog(grp, dateStr) {
@@ -834,69 +980,7 @@
     list.replaceChildren();
 
     for (const it of grp.items) {
-      const d = it.data;
-      const row = document.createElement('div');
-      row.className = `cluster-item-row is-${it.kind.replace('_', '-')}`;
-
-      const info = document.createElement('div');
-      info.className = 'cluster-item-info';
-
-      const kindLabel = it.kind === 'formal' ? '正式課表' : (it.kind === 'preference' ? '志願草稿' : '待審調課');
-      const titleLine = document.createElement('div');
-      titleLine.className = 'cluster-item-title';
-      const tag = document.createElement('span');
-      tag.className = `cluster-kind-tag is-${it.kind.replace('_', '-')}`;
-      tag.textContent = kindLabel;
-      const nameEl = document.createElement('strong');
-      nameEl.textContent = d.title;
-      titleLine.append(tag, nameEl);
-
-      const metaLine = document.createElement('div');
-      metaLine.className = 'muted';
-      metaLine.textContent = `${roomLabel(d.room_id)} · ${teacherName(d.teacher_id, d.teacher_username)} · ${timeHHMM(it.startMin)}–${timeHHMM(it.endMin)}`;
-      info.append(titleLine, metaLine);
-
-      const btns = document.createElement('div');
-      btns.className = 'cluster-item-actions';
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.textContent = canMutateCourse(d) && it.kind !== 'pending_change' ? '編輯 / 詳情' : '查看詳情';
-      editBtn.addEventListener('click', () => {
-        $('clusterDialog').close();
-        openExistingSlotDialog(it);
-      });
-      btns.append(editBtn);
-
-      if (it.kind !== 'pending_change') {
-        const focusBtn = document.createElement('button');
-        focusBtn.type = 'button';
-        focusBtn.className = 'secondary';
-        focusBtn.textContent = '聚焦此課拖曳';
-        focusBtn.addEventListener('click', () => {
-          $('clusterDialog').close();
-          setFocusItem(itemFocusKey(it.kind, d), d.title);
-          message(`已聚焦「${d.title}」，拖曳或調整時長完成後會自動恢復顯示所有課程。`, 'ok');
-        });
-        btns.append(focusBtn);
-      }
-
-      const canDeletePref = it.kind === 'preference' && canMutateCourse(d);
-      const canDeleteFormal = it.kind === 'formal' && me.role === 'admin';
-      if (canDeletePref || canDeleteFormal) {
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'danger';
-        delBtn.textContent = it.kind === 'preference' ? '刪除志願' : '撤銷時段';
-        delBtn.addEventListener('click', async () => {
-          const ok = await handleDeleteItem(it);
-          if (ok) $('clusterDialog').close();
-        });
-        btns.append(delBtn);
-      }
-
-      row.append(info, btns);
-      list.append(row);
+      list.append(buildClusterItemRow(it, () => $('clusterDialog').close()));
     }
 
     $('clusterDialog').showModal();
@@ -1030,6 +1114,7 @@
         if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
         if (!dragging) {
           dragging = true;
+          hideClusterHover(true);
           sourceCard.classList.add('is-dragging-source');
           floatingPill = document.createElement('div');
           floatingPill.className = 'sched-floating-drag';
@@ -1825,6 +1910,23 @@
   $('clearFocusBtn').addEventListener('click', () => { setFocusItem(null, ''); message('', ''); });
   $('bannerClearFocusBtn').addEventListener('click', () => { setFocusItem(null, ''); message('', ''); });
   $('clusterCloseBtn').addEventListener('click', () => $('clusterDialog').close());
+  $('clusterHoverPopover').addEventListener('mouseenter', () => hideClusterHover(false));
+  $('clusterHoverPopover').addEventListener('mouseleave', () => scheduleHideClusterHover());
+  window.addEventListener('scroll', (e) => {
+    const pop = $('clusterHoverPopover');
+    if (pop.classList.contains('hidden')) return;
+    if (e.target instanceof Node && pop.contains(e.target)) return;
+    hideClusterHover(true);
+  }, true);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideClusterHover(true);
+  });
+  window.addEventListener('resize', () => {
+    const pop = $('clusterHoverPopover');
+    if (!pop.classList.contains('hidden') && activeClusterCard?.isConnected) {
+      positionClusterHover(activeClusterCard);
+    }
+  });
 
   $('moveSingle').addEventListener('click', () => submitMove('single'));
   $('moveFuture').addEventListener('click', () => submitMove('future'));

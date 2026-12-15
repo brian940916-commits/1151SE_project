@@ -100,7 +100,14 @@
 
     <fieldset class="booking-fieldset">
       <legend>借用物品（多選）</legend>
-      {% if not items %}
+      {% if selected_room %}
+        <label class="booking-item-option is-room-key" aria-disabled="true">
+          <input type="checkbox" checked disabled>
+          <strong>{{ selected_room.room_code }} 教室鑰匙</strong>
+          <small>(預設借用・無法取消)</small>
+        </label>
+      {% endif %}
+      {% if not items and not selected_room %}
         <p>目前無可用借用物品。</p>
       {% else %}
         {% for it in items %}

@@ -62,4 +62,199 @@
   </form>
 </section>
 {% endif %}
+
+<script>
+(() => {
+  const validLevels = new Set({{ levels.keys()|list|tojson }});
+  const requestTokens = new WeakMap();
+
+  function safeUrl(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('/')) {
+      return trimmed;
+    }
+    return null;
+  }
+
+  function makeEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function clearSelection(workspace) {
+    workspace.classList.remove('is-split');
+    const inspector = workspace.querySelector('.floor-inspector');
+    if (inspector) {
+      inspector.classList.add('hidden');
+      inspector.replaceChildren();
+    }
+    workspace.querySelectorAll('.map-room-link.is-selected, .map-block.is-selected').forEach((node) => {
+      node.classList.remove('is-selected');
+    });
+  }
+
+  function renderInspector(workspace, payload) {
+    const inspector = workspace.querySelector('.floor-inspector');
+    if (!inspector) return;
+    const room = payload.room || {};
+    inspector.replaceChildren();
+
+    const head = makeEl('div', 'floor-inspector-head');
+    const title = makeEl('h3', 'floor-inspector-title', `${room.room_code || ''} ${room.name || ''}`);
+    const closeBtn = makeEl('button', 'secondary floor-inspector-close', '收合 ✕');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '關閉右側教室詳情面板');
+    closeBtn.addEventListener('click', () => clearSelection(workspace));
+    head.append(title, closeBtn);
+    inspector.append(head);
+
+    const badges = makeEl('div', 'floor-inspector-badges');
+    const floorText = validLevels.has(room.floor) ? `${room.floor} 樓` : '樓層待確認';
+    badges.append(makeEl('span', 'floor-badge', floorText));
+    badges.append(makeEl('span', 'floor-badge', room.capacity != null ? `${room.capacity} 人` : '容量待確認'));
+    badges.append(makeEl(
+      'span',
+      room.is_bookable === false ? 'floor-badge is-danger' : 'floor-badge is-ok',
+      room.is_bookable === false ? '暫不開放預約' : '開放預約'
+    ));
+    const schedLabel = room.is_schedulable === true
+      ? '開放排課'
+      : (room.is_schedulable === false ? '禁止排課' : '待確認（僅可填志願）');
+    const schedCls = room.is_schedulable === true
+      ? 'floor-badge is-ok'
+      : (room.is_schedulable === false ? 'floor-badge is-danger' : 'floor-badge is-warn');
+    badges.append(makeEl('span', schedCls, schedLabel));
+    inspector.append(badges);
+
+    const media = makeEl('div', 'floor-inspector-media');
+    const panoUrl = safeUrl(room.panorama_embed_url);
+    const imgUrl = safeUrl(room.photo_url || room.cover_url);
+    if (panoUrl) {
+      const frame = document.createElement('iframe');
+      frame.src = panoUrl;
+      frame.title = `${room.room_code || ''} 360° 全景導覽`;
+      frame.loading = 'lazy';
+      frame.allowFullscreen = true;
+      frame.referrerPolicy = 'no-referrer';
+      media.append(frame);
+    } else if (imgUrl) {
+      const img = document.createElement('img');
+      img.src = imgUrl;
+      img.alt = `${room.room_code || ''} 教室照片`;
+      img.referrerPolicy = 'no-referrer';
+      media.append(img);
+    } else {
+      media.append(makeEl('p', 'muted-text', '教室照片待補。'));
+    }
+    inspector.append(media);
+
+    const keySection = makeEl('section', 'floor-inspector-section');
+    keySection.append(makeEl('h4', '', '借鑰匙與管理單位'));
+    const dl = makeEl('dl', 'floor-inspector-dl');
+    dl.append(makeEl('dt', '', '管理單位'));
+    dl.append(makeEl('dd', '', room.managing_office || '待確認'));
+    dl.append(makeEl('dt', '', '借鑰匙方式'));
+    dl.append(makeEl('dd', '', room.key_instructions || '領取方式待確認。'));
+    keySection.append(dl);
+    inspector.append(keySection);
+
+    const eqSection = makeEl('section', 'floor-inspector-section');
+    eqSection.append(makeEl('h4', '', '教室設備'));
+    if (Array.isArray(room.equipment) && room.equipment.length) {
+      const ul = makeEl('ul', 'equipment');
+      for (const item of room.equipment) {
+        ul.append(makeEl('li', '', item));
+      }
+      eqSection.append(ul);
+    } else {
+      eqSection.append(makeEl('p', 'muted-text', '設備資料待補。'));
+    }
+    inspector.append(eqSection);
+
+    const actions = makeEl('div', 'floor-inspector-actions');
+    const bookingUrl = safeUrl(payload.booking_url);
+    if (bookingUrl) {
+      const bookLink = makeEl('a', 'floor-inspector-link', '前往借用模組');
+      bookLink.href = bookingUrl;
+      actions.append(bookLink);
+    }
+    const detailLink = makeEl('a', 'floor-inspector-link is-secondary', '獨立開啟完整頁面 ↗');
+    detailLink.href = `/spaces/${room.room_id}`;
+    actions.append(detailLink);
+
+    const editUrl = safeUrl(payload.edit_url);
+    if (editUrl) {
+      const editLink = makeEl('a', 'floor-inspector-link is-secondary', '編輯教室資料');
+      editLink.href = editUrl;
+      actions.append(editLink);
+    }
+    const photosUrl = safeUrl(payload.photos_url);
+    if (photosUrl) {
+      const photoLink = makeEl('a', 'floor-inspector-link is-secondary', '管理照片');
+      photoLink.href = photosUrl;
+      actions.append(photoLink);
+    }
+    const sourceUrl = safeUrl(room.source_url);
+    if (sourceUrl) {
+      const srcLink = makeEl('a', 'floor-inspector-link is-secondary', '校方教室資料');
+      srcLink.href = sourceUrl;
+      actions.append(srcLink);
+    }
+    inspector.append(actions);
+  }
+
+  document.addEventListener('click', async (event) => {
+    const link = event.target.closest('.floor-workspace .map-room-link');
+    if (!link) return;
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+
+    const workspace = link.closest('.floor-workspace');
+    const inspector = workspace?.querySelector('.floor-inspector');
+    const roomId = link.dataset.roomId;
+    if (!workspace || !inspector || !roomId) return;
+
+    workspace.querySelectorAll('.map-room-link.is-selected, .map-block.is-selected').forEach((node) => {
+      node.classList.remove('is-selected');
+    });
+    link.classList.add('is-selected');
+    link.querySelector('.map-block')?.classList.add('is-selected');
+
+    workspace.classList.add('is-split');
+    inspector.classList.remove('hidden');
+    inspector.replaceChildren(makeEl('p', 'muted-text', '正在載入教室資訊…'));
+
+    const token = (requestTokens.get(workspace) || 0) + 1;
+    requestTokens.set(workspace, token);
+
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (requestTokens.get(workspace) !== token) return;
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || '無法讀取教室資料');
+      renderInspector(workspace, data);
+      if (window.matchMedia('(max-width: 64rem)').matches) {
+        inspector.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } catch (err) {
+      if (requestTokens.get(workspace) !== token) return;
+      inspector.replaceChildren(
+        makeEl('p', '', err.message || '載入失敗'),
+        (() => {
+          const fallback = makeEl('a', 'floor-inspector-link', '改以完整頁面開啟');
+          fallback.href = link.getAttribute('href') || `/spaces/${roomId}`;
+          return fallback;
+        })()
+      );
+    }
+  });
+})();
+</script>
 {% endblock %}

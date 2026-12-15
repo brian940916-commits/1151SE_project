@@ -89,13 +89,30 @@ def spaces(request: Request, user=Depends(optional_user)):
     return page(request, "spaces/list.html", user=user, levels=FLOORS, floors=floors, count=len(entries))
 
 
+def _booking_url(request: Request, room_id: int):
+    try:
+        return request.url_for("calendar_page").include_query_params(room_id=room_id)
+    except NoMatchFound:
+        return None
+
+
+@router.get("/api/rooms/{room_id}")
+def api_room_detail(request: Request, room_id: int, user=Depends(optional_user)):
+    room = get_room(room_id)
+    booking_url = _booking_url(request, room_id)
+    is_admin = bool(user and user["role"] == "admin")
+    return {
+        "room": room,
+        "booking_url": str(booking_url) if booking_url else None,
+        "edit_url": f"/admin/spaces/{room_id}/edit" if is_admin else None,
+        "photos_url": f"/admin/spaces/{room_id}/photos" if is_admin else None,
+    }
+
+
 @router.get("/spaces/{room_id}", include_in_schema=False)
 def room_detail(request: Request, room_id: int, user=Depends(optional_user)):
     room = get_room(room_id)
-    try:
-        booking_url = request.url_for("calendar_page").include_query_params(room_id=room_id)
-    except NoMatchFound:
-        booking_url = None
+    booking_url = _booking_url(request, room_id)
     return page(request, "spaces/detail.html", user=user, room=room, levels=FLOORS, booking_url=booking_url)
 
 

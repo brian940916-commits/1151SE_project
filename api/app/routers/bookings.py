@@ -86,30 +86,64 @@ def _format_booking_row(b: dict[str, Any], items: list[dict[str, Any]] | None = 
     }
 
 
+KEY_CREATE_ERROR = "教室鑰匙與教室鎖死綁定，無法手動新增；僅能透過新增教室建立。"
+KEY_QTY_ERROR = "教室鑰匙每間教室固定 1 把，無法手動修改數量。"
+
+
+def _room_key_status(booking_status: str) -> str:
+    if booking_status == "checked_out":
+        return "checked_out"
+    if booking_status == "returned":
+        return "returned"
+    if booking_status in ("rejected", "cancelled", "expired"):
+        return "released"
+    return "reserved"
+
+
+def _build_room_key_item(
+    room_code: str,
+    booking_status: str,
+    checked_out_at: Any = None,
+    returned_at: Any = None,
+) -> dict[str, Any]:
+    return {
+        "item_id": None,
+        "item_name": f"{room_code} 教室鑰匙",
+        "quantity": 1,
+        "status": _room_key_status(booking_status),
+        "checked_out_at": checked_out_at.isoformat() if hasattr(checked_out_at, "isoformat") and checked_out_at else None,
+        "returned_at": returned_at.isoformat() if hasattr(returned_at, "isoformat") and returned_at else None,
+    }
+
+
 @router.get("/api/items")
 def list_items(user=Depends(current_user)):
-    """取得可借用物品清單（需登入）。"""
+    """取得可借用共用物品清單（需登入；教室鑰匙已鎖定隨空間自動附帶）。"""
     with connect() as db:
         return db.execute(
             "SELECT item_id, item_name, description, total_quantity, is_active "
-            "FROM borrowable_items WHERE is_active = true ORDER BY item_id"
+            "FROM borrowable_items WHERE is_active = true AND item_name <> '教室鑰匙' ORDER BY item_id"
         ).fetchall()
 
 
 @router.get("/api/admin/items", dependencies=[Depends(admin)])
 def admin_list_items():
-    """取得所有物品清單（含停用項目，限管理員）。"""
+    """取得所有共用物品清單（含停用項目，限管理員；排除舊通用鑰匙列）。"""
     with connect() as db:
         return db.execute(
             "SELECT item_id, item_name, description, total_quantity, is_active "
-            "FROM borrowable_items ORDER BY item_id"
+            "FROM borrowable_items WHERE item_name <> '教室鑰匙' ORDER BY item_id"
         ).fetchall()
 
 
 @router.post("/api/admin/items", status_code=201, dependencies=[Depends(admin)])
 def create_item(data: ItemCreate):
-    """新增可租借物品項目（限管理員）。"""
+    """新增共用可租借物品項目（限管理員；禁止手動新增鑰匙）。"""
     clean_name = data.item_name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="物品名稱不可為空白")
+    if "鑰匙" in clean_name:
+        raise HTTPException(status_code=400, detail=KEY_CREATE_ERROR)
     clean_desc = data.description.strip() if data.description else None
     try:
         with connect() as db:
@@ -127,9 +161,17 @@ def create_item(data: ItemCreate):
 
 @router.patch("/api/admin/items/{item_id}/quantity", dependencies=[Depends(admin)])
 def update_item_quantity(item_id: int, data: ItemQuantityUpdate):
-    """更新租借物品庫存數量（限管理員）。"""
+    """更新共用租借物品庫存數量（限管理員；禁止修改鑰匙數量）。"""
     with connect() as db:
-        row = db.execute(
+        existing = db.execute(
+            "SELECT item_id, item_name FROM borrowable_items WHERE item_id = %s FOR UPDATE",
+            (item_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="找不到指定物品項目")
+        if existing["item_name"] == "教室鑰匙" or "鑰匙" in existing["item_name"]:
+            raise HTTPException(status_code=400, detail=KEY_QTY_ERROR)
+        return db.execute(
             """
             UPDATE borrowable_items
             SET total_quantity = %s
@@ -138,9 +180,6 @@ def update_item_quantity(item_id: int, data: ItemQuantityUpdate):
             """,
             (data.total_quantity, item_id),
         ).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="找不到指定物品項目")
-        return row
 
 
 @router.get("/api/bookings/weekly")
@@ -222,9 +261,11 @@ def create_booking(
             raise HTTPException(409, "相同時段已有待審申請，請勿重複送件。")
         booking_id = created_booking["booking_id"]
 
-        # 5. 寫入借用明細 (booking_items)
-        attached_items = []
+        # 5. 寫入借用明細 (booking_items)，並強制自動附帶本教室專屬鑰匙
+        attached_items = [_build_room_key_item(room["room_code"], "pending")]
         for it in item_rows:
+            if it["item_name"] == "教室鑰匙":
+                continue
             db.execute(
                 "INSERT INTO booking_items (booking_id, item_id, quantity, status) VALUES (%s, %s, 1, 'reserved')",
                 (booking_id, it["item_id"]),
@@ -313,8 +354,20 @@ def list_bookings(
             (booking_ids,),
         ).fetchall()
 
-        items_map: dict[int, list[dict[str, Any]]] = {bid: [] for bid in booking_ids}
+        items_map: dict[int, list[dict[str, Any]]] = {
+            r["booking_id"]: [
+                _build_room_key_item(
+                    r["room_code"],
+                    r["status"],
+                    r.get("checked_out_at"),
+                    r.get("returned_at"),
+                )
+            ]
+            for r in rows
+        }
         for item in item_rows:
+            if item["item_name"] == "教室鑰匙":
+                continue
             items_map[item["booking_id"]].append({
                 "booking_item_id": item["booking_item_id"],
                 "item_id": item["item_id"],
@@ -500,7 +553,8 @@ def calendar_page(
     with connect() as db:
         rooms = list_rooms(db)
         items = db.execute(
-            "SELECT item_id, item_name, description FROM borrowable_items WHERE is_active = true ORDER BY item_id"
+            "SELECT item_id, item_name, description FROM borrowable_items "
+            "WHERE is_active = true AND item_name <> '教室鑰匙' ORDER BY item_id"
         ).fetchall()
 
     if not rooms:
@@ -545,6 +599,7 @@ def calendar_page(
             "formal_courses": courses_by_date.get(date_str, []),
         })
 
+    selected_room = next((r for r in rooms if r["room_id"] == selected_room_id), None)
     form_booking_date = max(today.isoformat(), weekly_data["week_start"])
     return page(
         request,
@@ -552,6 +607,7 @@ def calendar_page(
         user=user,
         rooms=rooms,
         items=items,
+        selected_room=selected_room,
         selected_room_id=selected_room_id,
         weekly_data=weekly_data,
         prev_week=prev_week,
@@ -730,12 +786,13 @@ def admin_items_page(request: Request, user=Depends(optional_user)):
         )
 
     with connect() as db:
+        rooms = list_rooms(db)
         items = db.execute(
             "SELECT item_id, item_name, description, total_quantity, is_active "
-            "FROM borrowable_items ORDER BY item_id"
+            "FROM borrowable_items WHERE item_name <> '教室鑰匙' ORDER BY item_id"
         ).fetchall()
 
-    return page(request, "bookings/items_admin.html", user=user, items=items)
+    return page(request, "bookings/items_admin.html", user=user, items=items, rooms=rooms)
 
 
 @router.post("/admin/items", dependencies=[Depends(verify_form)], include_in_schema=False)
@@ -747,10 +804,12 @@ def web_create_item(
     is_active: str | None = Form(None),
     user=Depends(admin),
 ):
-    """管理員新增可租借物品項目。"""
+    """管理員新增共用可租借物品項目（禁止手動新增鑰匙）。"""
     clean_name = item_name.strip()
     if not clean_name:
         return redirect(f"/admin/items?error={urllib.parse.quote('物品名稱為必填欄位')}")
+    if "鑰匙" in clean_name:
+        return redirect(f"/admin/items?error={urllib.parse.quote(KEY_CREATE_ERROR)}")
     if total_quantity < 0:
         return redirect(f"/admin/items?error={urllib.parse.quote('物品數量不得為負數')}")
 
@@ -780,11 +839,19 @@ def web_update_item_quantity(
     total_quantity: int = Form(...),
     user=Depends(admin),
 ):
-    """管理員更新物品數量。"""
+    """管理員更新共用物品數量（禁止修改鑰匙數量）。"""
     if total_quantity < 0:
         return redirect(f"/admin/items?error={urllib.parse.quote('物品數量不可小於 0')}")
 
     with connect() as db:
+        existing = db.execute(
+            "SELECT item_id, item_name FROM borrowable_items WHERE item_id = %s FOR UPDATE",
+            (item_id,),
+        ).fetchone()
+        if not existing:
+            return redirect(f"/admin/items?error={urllib.parse.quote('找不到指定的物品項目')}")
+        if existing["item_name"] == "教室鑰匙" or "鑰匙" in existing["item_name"]:
+            return redirect(f"/admin/items?error={urllib.parse.quote(KEY_QTY_ERROR)}")
         updated = db.execute(
             """
             UPDATE borrowable_items
@@ -794,9 +861,6 @@ def web_update_item_quantity(
             """,
             (total_quantity, item_id),
         ).fetchone()
-
-    if not updated:
-        return redirect(f"/admin/items?error={urllib.parse.quote('找不到指定的物品項目')}")
 
     item_title = updated["item_name"]
     msg = f"物品「{item_title}」庫存總量已成功更新為 {total_quantity} 件！"
