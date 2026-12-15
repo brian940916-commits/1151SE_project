@@ -20,6 +20,7 @@ from ..services import scheduling as sched_store
 from ..services.availability import (
     assert_items_availability_for_booking,
     assert_no_conflict,
+    expire_pending_bookings,
     get_room_weekly_availability,
     lock_room_for_update,
 )
@@ -67,6 +68,8 @@ def _format_booking_row(b: dict[str, Any], items: list[dict[str, Any]] | None = 
         "end_time": b["end_time"].strftime("%H:%M") if hasattr(b["end_time"], "strftime") else str(b["end_time"]),
         "purpose": b["purpose"],
         "status": b["status"],
+        "duplicate_pending": b.get("duplicate_pending", False),
+        "cancelled_at": b["cancelled_at"].isoformat() if b.get("cancelled_at") else None,
         "review_comment": b.get("review_comment"),
         "reviewed_by": b.get("reviewed_by"),
         "reviewer_username": b.get("reviewer_username"),
@@ -147,7 +150,7 @@ def get_weekly_bookings(
 ):
     """以週為單位回傳指定教室當週的借用占用狀況與預留正式課表結構。"""
     if week_start is None:
-        today = date.today()
+        today = sched_store.local_now().date()
         week_start = today - timedelta(days=today.weekday())  # 預設為當週週一
 
     with connect() as db:
@@ -163,9 +166,8 @@ def create_booking(
     if data.start_time >= data.end_time:
         raise HTTPException(status_code=400, detail="結束時間必須晚於開始時間")
 
-    today = date.today()
-    if data.booking_date < today:
-        raise HTTPException(status_code=400, detail="不可預約過去日期")
+    if datetime.combine(data.booking_date, data.start_time) <= sched_store.local_now():
+        raise HTTPException(status_code=400, detail="不可預約已開始的時段")
 
     with connect() as db:
         # 1. 檢查教室是否存在且開放借用
@@ -181,6 +183,15 @@ def create_booking(
         # 2. 衝突判斷（同教室相鄰不衝突，重疊已核准借用或正式課表則回傳 409）
         sched_store.scheduling_lock(db)
         lock_room_for_update(db, data.room_id)
+        duplicate = db.execute(
+            """SELECT booking_id FROM bookings
+               WHERE user_id=%s AND room_id=%s AND booking_date=%s
+                 AND start_time=%s AND end_time=%s AND status='pending'
+               ORDER BY booking_id LIMIT 1""",
+            (user["user_id"], data.room_id, data.booking_date, data.start_time, data.end_time),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(409, f"相同時段已有待審申請 #{duplicate['booking_id']}，請勿重複送件。")
         assert_no_conflict(db, data.room_id, data.booking_date, data.start_time, data.end_time)
 
         # 3. 檢查物品合法性
@@ -199,6 +210,7 @@ def create_booking(
             """
             INSERT INTO bookings (room_id, user_id, booking_date, start_time, end_time, purpose, status)
             VALUES (%s, %s, %s, %s, %s, %s, 'pending')
+            ON CONFLICT DO NOTHING
             RETURNING booking_id, room_id, user_id, booking_date, start_time, end_time, purpose, status, created_at
             """,
             (
@@ -211,6 +223,8 @@ def create_booking(
             ),
         ).fetchone()
 
+        if not created_booking:
+            raise HTTPException(409, "相同時段已有待審申請，請勿重複送件。")
         booking_id = created_booking["booking_id"]
 
         # 5. 寫入借用明細 (booking_items)
@@ -245,8 +259,12 @@ def list_bookings(
 ):
     """瀏覽借用紀錄。一般使用者只看自己；管理員可看全部並支援依 status、room_id 篩選（供排課模組查詢）。"""
     with connect() as db:
+        expire_pending_bookings(db)
         query = """
             SELECT b.*,
+                   (b.status = 'pending' AND count(*) OVER (
+                       PARTITION BY b.user_id, b.room_id, b.booking_date, b.start_time, b.end_time, b.status
+                   ) > 1) AS duplicate_pending,
                    r.room_code, r.name AS room_name, r.floor,
                    u.username AS applicant_username, u.role AS applicant_role,
                    rev.username AS reviewer_username,
@@ -334,6 +352,9 @@ def review_booking(
         if booking["status"] != "pending":
             raise HTTPException(status_code=409, detail=f"該申請狀態為 {booking['status']}，已無法重複審核")
 
+        if datetime.combine(booking["booking_date"], booking["start_time"]) <= sched_store.local_now():
+            raise HTTPException(409, "借用時段已開始，申請已逾期。")
+
         # 2. 若為核准，必須鎖定教室並重新檢查衝突（含正式課表），且檢查跨所有教室的物品重疊庫存
         if decision.status == "approved":
             room_row = lock_room_for_update(db, booking["room_id"])
@@ -361,6 +382,7 @@ def review_booking(
                 (decision.review_comment, admin_user["user_id"], booking_id),
             ).fetchone()
         else:
+            release_items(db, booking_id)
             updated = db.execute(
                 """
                 UPDATE bookings
@@ -497,7 +519,7 @@ def calendar_page(
         bookable = [r for r in rooms if r["is_bookable"] is not False]
         selected_room_id = bookable[0]["room_id"] if bookable else rooms[0]["room_id"]
 
-    today = date.today()
+    today = sched_store.local_now().date()
     if week_start is None:
         target_week_start = today - timedelta(days=today.weekday())
     else:
@@ -573,6 +595,40 @@ def web_create_booking(
         return redirect(f"/bookings/calendar?room_id={room_id}&error={urllib.parse.quote(str(ex.detail))}")
     except Exception as ex:
         return redirect(f"/bookings/calendar?room_id={room_id}&error={urllib.parse.quote(f'預約失敗: {ex}')}")
+
+
+def release_items(db, booking_id: int):
+    db.execute(
+        "UPDATE booking_items SET status='released' WHERE booking_id=%s AND status='reserved'",
+        (booking_id,),
+    )
+
+
+@router.post("/api/bookings/{booking_id}/cancel")
+def cancel_booking(booking_id: int, user=Depends(current_user)):
+    with connect() as db:
+        booking = db.execute(
+            "SELECT * FROM bookings WHERE booking_id=%s AND user_id=%s FOR UPDATE",
+            (booking_id, user["user_id"]),
+        ).fetchone()
+        if not booking:
+            raise HTTPException(404, "找不到自己的借用申請。")
+        if booking["status"] != "pending":
+            raise HTTPException(409, "只能取消待審核的申請。")
+        if datetime.combine(booking["booking_date"], booking["start_time"]) <= sched_store.local_now():
+            raise HTTPException(409, "借用時段已開始，申請已逾期。")
+        db.execute("UPDATE bookings SET status='cancelled', cancelled_at=now() WHERE booking_id=%s", (booking_id,))
+        release_items(db, booking_id)
+    return {"booking_id": booking_id, "status": "cancelled"}
+
+
+@router.post("/bookings/{booking_id}/cancel", dependencies=[Depends(verify_form)], include_in_schema=False)
+def web_cancel_booking(booking_id: int, user=Depends(current_user)):
+    try:
+        cancel_booking(booking_id, user)
+    except HTTPException as exc:
+        return redirect(f"/bookings/history?error={urllib.parse.quote(exc.detail)}")
+    return redirect("/bookings/history?notice=booking-cancelled")
 
 
 @router.get("/bookings/history", include_in_schema=False)

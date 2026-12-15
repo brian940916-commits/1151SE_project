@@ -84,6 +84,7 @@ def login_page(request: Request, user=Depends(optional_user)):
 @web.post("/auth/login", dependencies=[Depends(verify_form)])
 def login_form(
     request: Request,
+    destination: Annotated[str, Form()] = "",
     username: Annotated[str, Form()] = "",
     password: Annotated[str, Form()] = "",
     user=Depends(optional_user),
@@ -93,9 +94,9 @@ def login_form(
     except (ValidationError, HTTPException) as exc:
         error = exc.detail if isinstance(exc, HTTPException) else "請確認帳號格式及密碼長度。"
         status = exc.status_code if isinstance(exc, HTTPException) else 422
-        return page(request, "auth/login.html", user=user, error=error, status=status, username=username)
+        return page(request, "auth/login.html", user=user, error=error, status=status, username=username, destination=destination)
     revoke(request.cookies.get("access_token"))
-    response = redirect("/spaces?notice=login")
+    response = redirect("/scheduling" if destination == "scheduling" else "/spaces?notice=login")
     options = cookie_options(request)
     response.set_cookie("access_token", result["access_token"], max_age=28800, **options)
     response.set_cookie("csrf_token", secrets.token_urlsafe(32), **options)

@@ -39,7 +39,7 @@
               {% else %}
                 <ul class="compact-list">
                   {% for it in b['items'] %}
-                    <li>{{ it.item_name }} ({{ it.status }})</li>
+                    <li>{{ it.item_name }} ({{ '已釋出' if it.status == 'released' else it.status }})</li>
                   {% endfor %}
                 </ul>
               {% endif %}
@@ -48,12 +48,22 @@
             <td class="cell-center">
               <strong>
                 {% if b.status == 'pending' %}待審核
+                  {% if b.duplicate_pending %}<br><small>同一人同教室、同時段有多筆申請，請確認。</small>{% endif %}
+                {% elif b.status == 'expired' %}已逾期
+                {% elif b.status == 'cancelled' %}已取消
                 {% elif b.status == 'approved' %}已核准 (待領用)
                 {% elif b.status == 'checked_out' %}借出中
                 {% elif b.status == 'returned' %}已歸還
                 {% elif b.status == 'rejected' %}已退件
                 {% else %}{{ b.status }}{% endif %}
               </strong>
+              {% if b.status == 'pending' %}
+                <form method="post" action="/bookings/{{ b.booking_id }}/cancel"
+                      onsubmit="return confirm('確定取消借用申請 #{{ b.booking_id }}？取消後如需借用，請重新申請。')">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <button class="danger" type="submit">取消申請</button>
+                </form>
+              {% endif %}
             </td>
             <td>{{ b.review_comment or '-' }}</td>
             <td class="cell-center">

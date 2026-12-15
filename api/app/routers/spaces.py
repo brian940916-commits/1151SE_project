@@ -174,7 +174,7 @@ def update_room(
             )
         if update_qualifications == "1":
             bookable_val = is_bookable in ("true", "on", "1", "yes")
-            schedulable_val = is_schedulable in ("true", "on", "1", "yes")
+            schedulable_val = None if is_schedulable == "pending" else is_schedulable in ("true", "on", "1", "yes")
             db.execute(
                 "UPDATE rooms SET name=%s, floor=%s, capacity=%s, is_bookable=%s, is_schedulable=%s WHERE room_id=%s",
                 (values["name"], floor, int(capacity) if values["capacity"] else None, bookable_val, schedulable_val, room_id),

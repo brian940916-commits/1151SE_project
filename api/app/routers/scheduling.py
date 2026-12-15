@@ -289,7 +289,7 @@ def request_change(series_id: int, data: ChangeInput, user=Depends(current_user)
         if data.scope == 'future' and data.new_date < data.effective_date:
             raise HTTPException(422,'後續安排不能移至生效日之前')
         store.validate_change_timing(db,row,data.model_dump())
-        store.room(db,data.room_id)
+        store.room(db,data.room_id,formal=True)
         snapshot = dict(row)
         snapshot['exceptions'] = db.execute('SELECT * FROM schedule_exceptions WHERE series_id=%s', (series_id,)).fetchall()
         values = data.model_dump()

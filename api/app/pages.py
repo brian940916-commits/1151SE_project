@@ -20,6 +20,7 @@ notices = {
     "room-updated": "已儲存教室資料。",
     "room-created": "已成功新增空間教室！",
     "photo-removed": "已移除照片。",
+    "booking-cancelled": "已取消借用申請。",
     "booking-created": "借用申請已成功送出，請等待管理員審核。",
     "booking-approved": "已核准借用申請。",
     "booking-rejected": "已退件該借用申請。",

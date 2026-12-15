@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from . import scheduling
 from .scheduling_time import occurrences, overlaps
 
 
@@ -343,6 +344,20 @@ def assert_items_availability_for_booking(
             )
 
 
+def expire_pending_bookings(db):
+    """Close unreviewed requests at the start of the Taipei booking slot."""
+    db.execute("""
+        WITH expired AS (
+            UPDATE bookings SET status = 'expired'
+            WHERE status = 'pending'
+              AND booking_date + start_time <= %s
+            RETURNING booking_id
+        )
+        UPDATE booking_items SET status = 'released'
+        WHERE status = 'reserved' AND booking_id IN (SELECT booking_id FROM expired)
+    """, (scheduling.local_now(),))
+
+
 def get_room_weekly_availability(
     db,
     room_id: int,
@@ -359,6 +374,7 @@ def get_room_weekly_availability(
     week_end = week_start + timedelta(days=6)
 
     # 1. 查詢當週借用
+    expire_pending_bookings(db)
     bookings = db.execute(
         """
         SELECT b.booking_id, b.room_id, b.booking_date, b.start_time, b.end_time,

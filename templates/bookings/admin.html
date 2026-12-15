@@ -12,7 +12,7 @@
   <!-- 篩選列 -->
   <p>
     <strong>狀態篩選：</strong>
-    {% for st, label in [('', '全部紀錄'), ('pending', '待審核'), ('approved', '已核准 (待領用)'), ('checked_out', '借出中 (待歸還)'), ('returned', '已歸還'), ('rejected', '已退件')] %}
+    {% for st, label in [('', '全部紀錄'), ('pending', '待審核'), ('approved', '已核准 (待領用)'), ('checked_out', '借出中 (待歸還)'), ('returned', '已歸還'), ('rejected', '已退件'), ('expired', '已逾期'), ('cancelled', '已取消')] %}
       {% if st == current_status %}
         <strong>[{{ label }}]</strong>
       {% else %}
@@ -58,7 +58,7 @@
               {% else %}
                 <ul class="compact-list">
                   {% for it in b['items'] %}
-                    <li>{{ it.item_name }} <small>({{ it.status }})</small></li>
+                    <li>{{ it.item_name }} <small>({{ '已釋出' if it.status == 'released' else it.status }})</small></li>
                   {% endfor %}
                 </ul>
               {% endif %}
@@ -67,6 +67,9 @@
             <td class="cell-center">
               <strong>
                 {% if b.status == 'pending' %}待審核
+                  {% if b.duplicate_pending %}<br><small>同一人同教室、同時段有多筆申請，請確認。</small>{% endif %}
+                {% elif b.status == 'expired' %}已逾期
+                {% elif b.status == 'cancelled' %}已取消
                 {% elif b.status == 'approved' %}已核准 (待領用)
                 {% elif b.status == 'checked_out' %}借出中 (待歸還)
                 {% elif b.status == 'returned' %}已歸還

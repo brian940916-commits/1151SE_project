@@ -5,7 +5,7 @@
 <h1>{{ room.room_code }} <span>{{ room.name }}</span></h1>
 <p>{{ room.floor }} 樓 · {{ (room.capacity|string ~ ' 人') if room.capacity is not none else '容量待確認' }}
   · 借用狀態：{{ '開放預約' if room.is_bookable is not false else '暫不開放預約' }}
-  · 排課資格：{{ '開放排課' if room.is_schedulable else '待確認' }}
+  · 排課資格：{{ '開放排課' if room.is_schedulable else '禁止排課' if room.is_schedulable is false else '待確認（僅可填志願）' }}
 </p>
 {% if user and user.role == 'admin' %}<p><a href="/admin/spaces/{{ room.room_id }}/edit">編輯教室資料</a> · <a href="/admin/spaces/{{ room.room_id }}/photos">管理這間教室的照片</a></p>{% endif %}
 <div class="room-detail">

@@ -12,7 +12,7 @@
     <legend>檢視設定</legend>
     <form method="get" action="/bookings/calendar" class="calendar-toolbar">
       <label>選擇空間：
-        <select name="room_id" onchange="this.form.submit()">
+        <select id="roomSelector" name="room_id" autocomplete="off" onchange="this.form.submit()">
           {% for r in rooms %}
             <option value="{{ r.room_id }}" {% if r.room_id == selected_room_id %}selected{% endif %}>
               {{ r.room_code }} - {{ r.name }} ({{ r.floor }}F, 容量 {{ r.capacity if r.capacity is not none else '待確認' }}人)
@@ -72,20 +72,12 @@
 
   <!-- 3. 新增預約表單 -->
   <h2>填寫借用申請</h2>
-  <form method="post" action="/bookings/calendar">
+  <form method="post" action="/bookings/calendar" id="bookingForm">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p>
-      <label>借用空間：
-        <select name="room_id" required>
-          {% for r in rooms %}
-            <option value="{{ r.room_id }}" {% if r.room_id == selected_room_id %}selected{% endif %}>
-              {{ r.room_code }} - {{ r.name }} ({{ r.floor }}F)
-            </option>
-          {% endfor %}
-        </select>
-      </label>
+    <input type="hidden" name="room_id" value="{{ selected_room_id }}">
+    <p>借用空間：<strong>{{ weekly_data.room.room_code }} {{ weekly_data.room.name }}</strong>
+      <a href="#roomSelector">更換教室</a>
     </p>
-
     <p>
       <label>借用日期：
         <input type="date" name="booking_date" min="{{ today }}" value="{{ form_booking_date }}" required>
@@ -130,5 +122,18 @@
       <button type="submit">送出預約申請</button>
     </p>
   </form>
+  <script>
+    const bookingForm = document.getElementById('bookingForm');
+    const submitButton = bookingForm.querySelector('button[type="submit"]');
+    bookingForm.addEventListener('submit', () => {
+      submitButton.disabled = true;
+      submitButton.textContent = '送出中…';
+    });
+    window.addEventListener('pageshow', () => {
+      document.getElementById('roomSelector').value = bookingForm.elements.room_id.value;
+      submitButton.disabled = false;
+      submitButton.textContent = '送出預約申請';
+    });
+  </script>
 </section>
 {% endblock %}

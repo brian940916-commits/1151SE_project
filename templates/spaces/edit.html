@@ -13,7 +13,13 @@
   <label>容量（人）<small>待確認可留白</small><input type="number" min="1" step="1" name="capacity" value="{{ room.capacity if room.capacity is not none else '' }}"></label>
   <div class="checkbox-group">
     <label class="checkbox-option"><input type="checkbox" name="is_bookable" value="true" {% if room.is_bookable is not false %}checked{% endif %}> 開放借用</label>
-    <label class="checkbox-option"><input type="checkbox" name="is_schedulable" value="true" {% if room.is_schedulable %}checked{% endif %}> 開放排課</label>
+    <label>排課資格
+      <select name="is_schedulable">
+        <option value="pending" {{ 'selected' if room.is_schedulable is none }}>待確認（僅可填志願）</option>
+        <option value="true" {{ 'selected' if room.is_schedulable is true }}>開放排課</option>
+        <option value="false" {{ 'selected' if room.is_schedulable is false }}>禁止排課</option>
+      </select>
+    </label>
   </div>
   <label>管理單位<input name="managing_office" value="{{ room.managing_office or '' }}"></label>
   <label>借鑰匙方式<textarea name="key_instructions" rows="3">{{ room.key_instructions or '' }}</textarea></label>

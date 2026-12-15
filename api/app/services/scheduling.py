@@ -61,7 +61,9 @@ def room(db, room_id, formal=False):
     row = db.execute('SELECT * FROM rooms WHERE room_id=%s', (room_id,)).fetchone()
     if not row:
         raise HTTPException(422, '教室不存在')
-    if formal and row['is_schedulable'] is not True:
+    if row['is_schedulable'] is False:
+        raise HTTPException(409, '此教室已禁止排課，請改選其他教室')
+    if formal and row['is_schedulable'] is None:
         raise HTTPException(409, '教室尚未確認可供排課')
 
 

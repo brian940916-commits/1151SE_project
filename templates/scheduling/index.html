@@ -15,13 +15,18 @@
 
 <section id="loginPanel" class="panel">
   <h2>排課身分驗證</h2>
-  <form id="loginForm" class="row">
-    <label class="field">帳號<input id="username" name="username" autocomplete="username" required minlength="3" maxlength="40" placeholder="輸入帳號"></label>
-    <label id="passwordField" class="field">密碼<input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="輸入密碼"></label>
-    <button id="loginButton">登入</button>
-    <button id="logoutButton" type="button" class="secondary hidden">登出排課介面</button>
+  {% if not user %}
+  <form method="post" action="/auth/login" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="destination" value="scheduling">
+    <label class="field">帳號<input name="username" autocomplete="username" required></label>
+    <label class="field">密碼<input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">登入</button>
   </form>
-  <div id="identity" class="muted">若已於全站登入，系統將自動載入工作區；或可在此輸入已核准的老師／管理員帳號登入。</div>
+  <p>請使用已核准的老師或管理員帳號登入。登入後全站共用同一個帳號。</p>
+  {% else %}
+  <div id="identity" class="muted">正在載入排課資料…</div>
+  {% endif %}
 </section>
 
 <div id="message" class="status hidden" role="status" aria-live="polite"></div>
@@ -152,7 +157,7 @@
       <div>
         <h3>正式課表與空間借用衝突檢查</h3>
         <div class="row">
-          <input id="conflictWeek" type="date" aria-label="衝突檢查週起始日">
+          <span id="conflictWeek"></span>
           <button id="loadConflicts" type="button" class="secondary">檢查本週衝突</button>
         </div>
         <div id="conflicts" class="list"></div>
@@ -263,7 +268,6 @@
 <script>
 (() => {
   const csrfToken = {{ csrf|tojson }};
-  let token = '';
   let me = null;
   let courseRows = [];
   let teacherRows = [];
@@ -319,9 +323,7 @@
   async function api(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    } else if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
       headers['X-CSRF-Token'] = csrfToken;
     }
     const response = await fetch(path, { credentials: 'same-origin', ...options, headers });
@@ -341,7 +343,8 @@
     $('filterRoom').replaceChildren(new Option('全部教室（重疊自動聚合）', 'all'));
     $('slotRoom').replaceChildren();
     for (const r of roomRows) {
-      const tag = r.is_schedulable ? '' : ' [未開放排課]';
+      const tag = r.is_schedulable === null ? ' [待確認，僅可填志願]' :
+        (r.is_schedulable ? ' [開放排課]' : ' [禁止排課]');
       $('filterRoom').append(new Option(`${r.room_code} ${r.name}（${r.floor}樓）`, String(r.room_id)));
       $('slotRoom').append(new Option(`${r.room_code} ${r.name}（${r.floor}樓）${tag}`, String(r.room_id)));
     }
@@ -382,7 +385,7 @@
   function defaultRoomId() {
     const chosen = $('filterRoom').value;
     if (chosen && chosen !== 'all') return Number(chosen);
-    const schedRoom = roomRows.find(r => r.is_schedulable) || roomRows[0];
+    const schedRoom = roomRows.find(r => r.is_schedulable) || roomRows.find(r => r.is_schedulable === null);
     return schedRoom ? Number(schedRoom.room_id) : 1;
   }
 
@@ -406,10 +409,19 @@
     renderSidebarAndUnscheduled();
   }
 
+  let calendarVersion = 0;
   async function loadCalendar() {
+    const version = ++calendarVersion;
+    $('conflicts').replaceChildren();
+    $('loadConflicts').disabled = true;
+    $('conflictWeek').textContent = '';
     const start = $('weekStart').value;
     if (!start) return;
-    calendarData = await api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`);
+    const data = await api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`);
+    if (version !== calendarVersion) return;
+    calendarData = data;
+    $('conflictWeek').textContent = `${start} ～ ${addDays(start, 6)}`;
+    $('loadConflicts').disabled = false;
     renderBoard();
     renderSummary();
   }
@@ -465,6 +477,7 @@
 
   async function refreshAll() {
     await Promise.all([loadCoursesAndMeta(), loadCalendar(), loadAdmin()]);
+    renderSummary();
   }
 
   // =========================================================================
@@ -1460,6 +1473,34 @@
     $('slotDeleteSlotBtn').classList.toggle('hidden', !opts.canDeleteSlot);
     if (opts.deleteSlotLabel) $('slotDeleteSlotBtn').textContent = opts.deleteSlotLabel;
     $('slotDeleteCourseBtn').classList.toggle('hidden', !opts.canDeleteCourse);
+    updateRoomEligibility();
+  }
+
+  $('slotMode').addEventListener('change', updateRoomEligibility);
+  $('slotRoom').addEventListener('change', updateRoomEligibility);
+
+  function updateRoomEligibility() {
+    const { mode, item } = slotDialogState;
+    const rooms = $('slotRoom');
+    $('slotSaveBtn').disabled = false;
+    if (rooms.disabled) return;
+    const formal = mode === 'edit_formal' || (mode === 'create' && $('slotMode').value === 'series');
+    for (const option of rooms.options) {
+      const allowed = roomObj(option.value).is_schedulable;
+      option.disabled = allowed === false || (formal && allowed !== true);
+    }
+    const invalid = !rooms.value || rooms.selectedOptions[0].disabled;
+    const canConfirm = mode !== 'edit_pref' ||
+      (roomObj(item.data.room_id)?.is_schedulable === true && Number(rooms.value) === item.data.room_id);
+    $('slotConfirmBtn').disabled = !canConfirm;
+    $('slotSaveBtn').disabled = invalid;
+    if (invalid) {
+      slotDialogError(formal ? '正式排課須選擇已開放的教室。管理員可在教室詳情編輯排課資格。' : '此教室禁止排課，請改選其他教室。');
+    } else if (!canConfirm && me.role === 'admin') {
+      slotDialogError('請先將志願儲存在已開放的教室，再確認排定。');
+    } else {
+      slotDialogError('');
+    }
   }
 
   $('slotDialogForm').addEventListener('submit', async (e) => {
@@ -1721,10 +1762,6 @@
     $('workspace').classList.remove('hidden');
     $('heroActions').classList.remove('hidden');
     $('adminPanel').classList.toggle('hidden', me.role !== 'admin');
-    $('logoutButton').classList.remove('hidden');
-    $('loginButton').classList.add('hidden');
-    $('username').disabled = true;
-    $('passwordField').classList.add('hidden');
     $('courseTeacherField').classList.toggle('hidden', me.role !== 'admin');
     $('courseTeacher').required = me.role === 'admin';
 
@@ -1735,46 +1772,6 @@
     await refreshAll();
     message('', '');
   }
-
-  $('loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('loginButton').disabled = true;
-    try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: json({ username: $('username').value.trim(), password: $('password').value }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.detail || `HTTP ${response.status}`);
-      token = data.access_token;
-      $('password').value = '';
-      await loadWorkspace();
-    } catch (e) {
-      token = ''; me = null;
-      $('workspace').classList.add('hidden');
-      $('heroActions').classList.add('hidden');
-      $('identity').textContent = '請用已核准的老師或管理員帳號登入。';
-      message(`登入失敗：${e.message}`, 'error');
-    } finally {
-      $('loginButton').disabled = false;
-    }
-  });
-
-  $('logoutButton').addEventListener('click', async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
-    token = ''; me = null;
-    $('workspace').classList.add('hidden');
-    $('heroActions').classList.add('hidden');
-    $('adminPanel').classList.add('hidden');
-    $('identity').textContent = '已登出，請重新登入。';
-    $('username').disabled = false;
-    $('passwordField').classList.remove('hidden');
-    $('logoutButton').classList.add('hidden');
-    $('loginButton').classList.remove('hidden');
-    $('loginForm').reset();
-    message('已登出排課介面。');
-  });
 
   $('courseForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1823,14 +1820,19 @@
   $('moveCancel').addEventListener('click', () => { $('moveDialog').close(); pendingMove = null; });
 
   $('loadConflicts').addEventListener('click', async () => {
+    const version = calendarVersion;
+    const start = $('weekStart').value;
+    const box = $('conflicts');
+    $('loadConflicts').disabled = true;
+    box.textContent = '正在檢查…';
     try {
-      const d = await api(`/api/scheduling/conflicts?week_start=${encodeURIComponent($('conflictWeek').value)}&source=formal`);
-      const box = $('conflicts');
+      const d = await api(`/api/scheduling/conflicts?week_start=${encodeURIComponent(start)}&source=formal`);
+      if (version !== calendarVersion) return;
       box.replaceChildren();
       if (!d.conflicts.length) {
         const ok = document.createElement('div');
         ok.className = 'item muted';
-        ok.textContent = '本週正式課表與空間借用無任何衝突。';
+        ok.textContent = `${start} ～ ${addDays(start, 6)} 正式課表與空間借用無衝突。`;
         box.append(ok);
       } else {
         for (const c of d.conflicts) {
@@ -1841,8 +1843,11 @@
           box.append(row);
         }
       }
-      message('衝突檢查完成。', 'ok');
-    } catch (e) { message(e.message, 'error'); }
+    } catch (e) {
+      if (version === calendarVersion) box.textContent = e.message;
+    } finally {
+      if (version === calendarVersion) $('loadConflicts').disabled = false;
+    }
   });
 
   // 初始化預設日期（本週一 & 預設學期範圍）
@@ -1852,11 +1857,12 @@
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
   const mondayStr = dateString(monday);
   $('weekStart').value = mondayStr;
-  $('conflictWeek').value = mondayStr;
   $('defaultStartDate').value = mondayStr;
   $('defaultEndDate').value = addDays(mondayStr, 119);
 
-  loadWorkspace().catch(() => {});
+  {% if user %}
+  loadWorkspace().catch(e => message(e.message, 'error'));
+  {% endif %}
 })();
 </script>
 {% endblock %}
