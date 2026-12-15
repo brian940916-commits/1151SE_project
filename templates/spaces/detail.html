@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ room.room_code }} {{ room.name }}{% endblock %}
 {% block content %}
+{% if room.floor in levels %}
 <a href="/spaces#floor-{{ room.floor }}">回到 {{ room.floor }} 樓教室清單</a>
+{% else %}
+<a href="/spaces#floor-unknown">回到樓層待確認清單</a>
+{% endif %}
 <h1>{{ room.room_code }} <span>{{ room.name }}</span></h1>
-<p>{{ room.floor }} 樓 · {{ (room.capacity|string ~ ' 人') if room.capacity is not none else '容量待確認' }}
+<p>{{ room.floor ~ ' 樓' if room.floor in levels else '樓層待確認' }} · {{ (room.capacity|string ~ ' 人') if room.capacity is not none else '容量待確認' }}
   · 借用狀態：{{ '開放預約' if room.is_bookable is not false else '暫不開放預約' }}
   · 排課資格：{{ '開放排課' if room.is_schedulable else '禁止排課' if room.is_schedulable is false else '待確認（僅可填志願）' }}
 </p>

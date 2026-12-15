@@ -8,7 +8,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api"))
 
 from app.auth import current_user
-from app.db import connect
 from app.main import (
     ChangePassword,
     Credentials,
@@ -22,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
 
 
-def test_password_features():
+def test_password_features(api):
     print("=" * 60)
     print("測試：修改密碼與兩次密碼輸入確認防呆功能")
     print("=" * 60)
@@ -43,8 +42,6 @@ def test_password_features():
 
     # 2. 測試註冊兩次密碼一致
     print(">>> 2. 測試註冊兩次密碼一致成功...")
-    with connect() as db:
-        db.execute("DELETE FROM users WHERE username = 'pw_test_user'")
 
     reg = register(
         Registration(
@@ -136,4 +133,5 @@ def test_password_features():
 
 
 if __name__ == "__main__":
-    test_password_features()
+    import pytest
+    raise SystemExit(pytest.main([__file__]))

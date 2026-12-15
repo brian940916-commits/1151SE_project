@@ -189,6 +189,10 @@
     <label id="slotCourseTitleWrap" class="field">課程名稱
       <input id="slotCourseTitle" maxlength="200" required>
     </label>
+    <label id="slotTeacherWrap" class="field hidden">授課老師
+      <select id="slotTeacher" disabled></select>
+      <small>改派會移交志願和正式課表。已開始上課或有待審調課申請時無法改派。</small>
+    </label>
     <label id="slotModeWrap" class="field hidden">排入身分／類型
       <select id="slotMode">
         <option value="preference">建立志願草稿（不立即占教室）</option>
@@ -520,7 +524,7 @@
       detailLink.type = 'button';
       detailLink.className = 'sched-mini-info';
       detailLink.textContent = '詳';
-      detailLink.title = '編輯課程名稱或刪除課程';
+      detailLink.title = me.role === 'admin' ? '編輯課名、改派老師或刪除課程' : '編輯課程名稱或刪除課程';
       detailLink.addEventListener('click', (e) => { e.stopPropagation(); openCourseCreateOrEditDialog(c); });
       titleRow.append(titleSpan, detailLink);
 
@@ -1358,6 +1362,15 @@
     $('slotDialogMeta').textContent = `課程 #${course.course_id} · 授課老師：${teacherName(course.teacher_id, course.teacher_username)}`;
     $('slotCourseTitleWrap').classList.remove('hidden');
     $('slotCourseTitle').value = course.title;
+    if (me.role === 'admin') {
+      const select = $('slotTeacher');
+      select.replaceChildren(new Option('維持目前老師', ''));
+      for (const t of teacherRows) {
+        if (t.user_id !== course.teacher_id) {
+          select.append(new Option(t.username, String(t.user_id)));
+        }
+      }
+    }
     $('slotModeWrap').classList.add('hidden');
     $('slotDatesGrid').classList.add('hidden');
     $('slotSingleDateWrap').classList.add('hidden');
@@ -1451,6 +1464,9 @@
     $('slotStartTime').closest('.sched-dialog-two-col').classList.toggle('hidden', isCourseEdit);
 
     $('slotCourseTitle').disabled = !editable || !isCourseEdit;
+    const canReassign = editable && isCourseEdit && me.role === 'admin';
+    $('slotTeacherWrap').classList.toggle('hidden', !canReassign);
+    $('slotTeacher').disabled = !canReassign;
     $('slotMode').disabled = !editable || m !== 'create';
     $('slotRoom').disabled = !editable || isCourseEdit;
     $('slotStartDate').disabled = !editable || !isDatesMode;
@@ -1504,11 +1520,16 @@
     try {
       if (slotDialogState.mode === 'course_edit') {
         const c = slotDialogState.course;
+        const data = { title: $('slotCourseTitle').value.trim() };
+        if (me.role === 'admin' && $('slotTeacher').value) {
+          data.teacher_id = Number($('slotTeacher').value);
+        }
         await api(`/api/scheduling/courses/${c.course_id}`, {
           method: 'PUT',
-          body: json({ title: $('slotCourseTitle').value.trim() }),
+          body: json(data),
         });
-        message('課程名稱已更新。', 'ok');
+        if (data.teacher_id) $('filterTeacher').value = 'all';
+        message(data.teacher_id ? '已更新課程並改派授課老師。' : '課程名稱已更新。', 'ok');
       } else if (slotDialogState.mode === 'create') {
         const c = slotDialogState.course;
         const payload = {

@@ -5,6 +5,9 @@
 {% block content %}
 <section>
   <h1>空間與物品預約</h1>
+  {% if not rooms %}
+  <p>目前沒有教室，請聯絡管理員新增教室。</p>
+  {% else %}
   <p>以週為單位檢視空間借用情形，相鄰時段（例如 10:00–11:00 與 11:00–12:00）可銜接借用。</p>
 
   <!-- 1. 教室切換與週次導航 -->
@@ -135,5 +138,6 @@
       submitButton.textContent = '送出預約申請';
     });
   </script>
+  {% endif %}
 </section>
 {% endblock %}

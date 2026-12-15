@@ -9,7 +9,10 @@
   <input type="hidden" name="version" value="{{ version }}">
   <input type="hidden" name="update_qualifications" value="1">
   <label>教室名稱<input name="name" value="{{ room.name }}" required></label>
-  <label>樓層<select name="floor">{% for f in ['B1','1','2','3','4','5'] %}<option value="{{ f }}" {% if room.floor == f %}selected{% endif %}>{{ f }} 樓</option>{% endfor %}</select></label>
+  <label>樓層<select name="floor" required>
+    {% if room.floor not in levels %}<option value="" disabled selected>請重新選擇樓層</option>{% endif %}
+    {% for f in levels %}<option value="{{ f }}" {% if room.floor == f %}selected{% endif %}>{{ f }} 樓</option>{% endfor %}
+  </select></label>
   <label>容量（人）<small>待確認可留白</small><input type="number" min="1" step="1" name="capacity" value="{{ room.capacity if room.capacity is not none else '' }}"></label>
   <div class="checkbox-group">
     <label class="checkbox-option"><input type="checkbox" name="is_bookable" value="true" {% if room.is_bookable is not false %}checked{% endif %}> 開放借用</label>
@@ -26,4 +29,18 @@
   <label>教室設備<small>每行填寫一項</small><textarea name="equipment" rows="6">{{ (room.equipment or [])|join('\n') }}</textarea></label>
   <button type="submit">儲存教室資料</button>
 </form>
+{% if not conflict %}
+<details class="account">
+  <summary>刪除教室</summary>
+  <p>教室資料與照片會永久刪除。已有借用、志願、課表或調課紀錄的教室無法刪除，可在上方關閉借用並禁止排課。</p>
+  <form method="post" action="/admin/spaces/{{ room.room_id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    <label>請輸入房號「{{ room.room_code }}」確認
+      <input name="confirm_code" required autocomplete="off">
+    </label>
+    <button type="submit" class="danger">永久刪除 {{ room.room_code }}</button>
+  </form>
+</details>
+{% endif %}
 {% endblock %}

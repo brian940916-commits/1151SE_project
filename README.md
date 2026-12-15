@@ -1,4 +1,4 @@
-# 1151 軟體工程學期專案
+# 1151 軟體工程學期專案｜管院空間、借用與排課系統
 
 ## 團隊共用測試站
 
@@ -30,13 +30,23 @@
 
 ## 專案功能
 
-- 管院空間查詢
-- 空間／物品預約借用
-- 志願排課
+| 入口 | 使用方式 |
+| --- | --- |
+| 教室清單 `/spaces` | 訪客可依樓層或平面圖找教室，查看容量、設備及 360° 示意全景。從詳情頁可直接前往該教室的借用日曆。 |
+| 空間與物品預約 `/bookings/calendar` | 登入後按週查看占用狀態，選擇教室、時段及物品。申請人可在「借用紀錄」取消本人尚未逾期的待審申請。管理員負責審核、借出及歸還。 |
+| 志願排課 `/scheduling` | 老師管理自己的課程與志願，管理員可指派老師、排定正式課表、檢視衝突及審核調課。 |
+
+志願不占用教室。正式課表和已核准或借出中的預約會互相檢查時段，前一筆結束時可接續下一筆。借用物品的可用數量依各教室同時段的合計用量計算。
 
 ## 共用登入與管院教室清單
 
 訪客可瀏覽教室。學生註冊後可立即登入；老師帳號須由管理員在「帳號審核」核准後才能登入。登入後可讀取目前身分並登出。管理員從本機命令建立。公開註冊帳號限 3–40 個英數字、點、底線或短橫線，大小寫視為相同。密碼至少 8 個字元，網頁註冊時需再次輸入以確認。
+
+### 管理員操作
+
+- 新增或編輯教室時，樓層限 `B1`、`1`、`2`、`3`、`4`、`5`。既有資料若使用其他格式，教室會列在清單末端的「樓層待確認」。從該教室的詳情頁進入「編輯教室資料」，選擇正確樓層再儲存。
+- 在「教室詳情 → 編輯教室資料」展開「刪除教室」，輸入房號確認。刪除會一併移除詳情與照片。任何借用、志願、正式課表或調課紀錄都會阻止刪除，包含已結束的紀錄。要停止接受新申請，可取消「開放借用」並選「禁止排課」。
+- 在「志願排課」點課程旁的「詳」，選擇已核准的授課老師並儲存。系統會檢查正式課表與已核准的調課時段。若已開始上課、有待審調課或時段衝突，整筆變更會被拒絕。改派成功後，新老師可管理課程與志願，已停用的課表保留原老師。
 
 ## 在自己的電腦啟動 FastAPI
 
@@ -45,7 +55,7 @@
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 在本機編輯 .env，把 DATABASE_URL 換成自己的資料庫連線字串（密碼含 URL 特殊字元需百分比編碼）。不要將 .env 上傳 GitHub。接著執行：
@@ -60,11 +70,40 @@ Copy-Item .env.example .env
 
 `init` 可重複執行。管理員核准老師申請前應確認申請身分。密碼以加鹽 PBKDF2 雜湊保存；API 登入回傳有效八小時的 bearer token，API 登出時撤銷該 token。本機預覽採用 HTTP 回環位址。
 
+### 更新既有的本機資料庫
+
+拉取新版後，確認 `DATABASE_URL` 指向自己的開發資料庫，再執行 `.\.venv\Scripts\python.exe api/manage.py init`。這會依序套用遷移檔、初始資料與教室詳情，無須重建資料庫或重建管理員。
+
+[遷移檔 008](database/migrations/008_seed_history.sql) 建立 `seed_history`。首次執行新版初始化時，只有空的教室目錄會匯入 34 間預設教室。已有教室的目錄會保留原清單。完成後，即使刪光教室再執行 `init`，也不會補回已刪除的教室。
+
+## 本機測試
+
+**請使用獨立、可清空的 PostgreSQL 測試資料庫。** [測試設定](tests/conftest.py) 會在每個使用 `api` 的測試前重建 `public` schema。資料庫名稱必須以 `_test` 結尾。未設定 `SCHEDULING_TEST_DATABASE_URL` 時，相關測試會跳過。
+
+先建立專用的 `se_test` 資料庫，再於新的 PowerShell 視窗執行下列指令。請依本機設定調整連線帳號及連接埠，勿使用團隊共用資料庫。三支獨立腳本直接修改 `DATABASE_URL` 指向的資料，最後再跑 pytest。測試完畢請關閉該視窗，避免啟動開發服務時沿用測試連線。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+$env:SCHEDULING_TEST_DATABASE_URL = "postgresql://postgres@127.0.0.1:5432/se_test"
+if ($env:SCHEDULING_TEST_DATABASE_URL -notmatch '^postgresql://[^/]*@127\.0\.0\.1:\d+/\w+_test$') {
+    throw "請確認使用本機專用測試資料庫"
+}
+$env:DATABASE_URL = $env:SCHEDULING_TEST_DATABASE_URL
+.\.venv\Scripts\python.exe api/manage.py init
+.\.venv\Scripts\python.exe tests/test_admin_management.py
+.\.venv\Scripts\python.exe tests/test_ssr_web.py
+.\.venv\Scripts\python.exe tests/test_e2e_database.py
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
 ## 組員串接
 
 | 方法 | 路徑 | 用途 |
 | --- | --- | --- |
 | GET | /api/rooms | 訪客可讀取 room_id、room_code、name、floor、capacity、is_bookable、is_schedulable。 |
+| POST | /api/admin/rooms | 管理員新增教室。樓層格式錯誤回傳 422，房號重複回傳 409。 |
+| DELETE | /api/admin/rooms/{room_id} | 管理員刪除教室。成功回傳 204，教室不存在回傳 404，有關聯紀錄回傳 409。 |
+| PUT | /api/scheduling/courses/{course_id} | 傳入 title 修改課名。只有管理員能指定不同的 teacher_id，改派衝突回傳 409。 |
 | POST | /api/auth/register | JSON 含 username、password、role（student 或 teacher）。學生回傳 approved，老師回傳 pending，重複名稱回傳 409。 |
 | POST | /api/auth/login | JSON 含 username、password，成功回傳 access_token。 |
 | GET | /api/auth/me | 帶 Authorization: Bearer 憑證，取得 user_id、username、role、approval_status。 |
@@ -74,13 +113,13 @@ Copy-Item .env.example .env
 
 從 `app.auth` 匯入 `current_user` 或 `admin`，搭配 FastAPI 的 `Depends` 使用。兩者優先讀取 Bearer 憑證，瀏覽器則可用登入表單設定的八小時 HttpOnly Cookie（`access_token`）。登出會撤銷伺服器端憑證。頁面繼承 `templates/base.html`，使用 `app.pages.page` 傳入登入者和表單 CSRF 欄位。修改資料的網頁表單用 `Depends(verify_form)` 驗證；以 Cookie 呼叫需登入的寫入 API 時，將頁面表單的 `csrf` 值放入 `X-CSRF-Token` 標頭。Bearer 用戶端維持原呼叫方式。
 
-## 名單範圍
+## 教室資料與照片來源
 
 教室清單按樓層顯示校方公開封面，點選教室可查設備、管理單位及借鑰匙說明。教室詳情透過 `room_id` 關聯 `room_profiles`。同步後執行 `python api/manage.py init` 建表並補入校方資料，重跑會保留已維護的詳情。照片由校方網站載入，詳情頁提供原始資料連結。
 
 管理員可在詳情頁選「編輯教室資料」修改名稱、樓層、容量、設備、管理單位與借鑰匙方式。單獨啟動本模組時，詳情頁顯示「借用功能待整合」。掛載借用模組的 `calendar_page` 路由後，詳情頁會自動顯示借用入口並帶入目前的 `room_id`。
 
-初始化時新增的 34 間預設教室共用管 241 的 Jordan Pond 示範全景。可從教室詳情頁開啟 360° 導覽。管理員取得實拍全景後，可逐間上傳替換。全景欄位為空時，詳情頁會顯示一般照片與待補提示。
+34 間預設教室共用 Jordan Pond 示意全景，從教室詳情頁可開啟 360° 導覽。課程展示只需示意，無須逐間實拍。管理員如需替換全景，可上傳寬高比為 2:1 的等距柱狀全景照片。
 
 管理員從教室詳情頁進入「管理這間教室的照片」，可上傳、更換或移除封面及詳情照片。上傳的圖片會轉成 WebP，和對應的教室編號一起保存在 PostgreSQL。移除詳情照片後，公開頁會優先以現有封面補位。
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from ..auth import admin, current_user, optional_user
 from ..db import connect
 from ..pages import page, redirect, verify_form
+from .spaces import list_rooms
 from ..services import scheduling as sched_store
 from ..services.availability import (
     assert_items_availability_for_booking,
@@ -171,18 +172,12 @@ def create_booking(
 
     with connect() as db:
         # 1. 檢查教室是否存在且開放借用
-        room = db.execute(
-            "SELECT room_id, room_code, name, is_bookable FROM rooms WHERE room_id = %s",
-            (data.room_id,),
-        ).fetchone()
-        if not room:
-            raise HTTPException(status_code=404, detail="找不到指定教室")
+        sched_store.scheduling_lock(db)
+        room = lock_room_for_update(db, data.room_id)
         if room["is_bookable"] is False:
             raise HTTPException(status_code=400, detail="該空間目前不開放預約借用")
 
         # 2. 衝突判斷（同教室相鄰不衝突，重疊已核准借用或正式課表則回傳 409）
-        sched_store.scheduling_lock(db)
-        lock_room_for_update(db, data.room_id)
         duplicate = db.execute(
             """SELECT booking_id FROM bookings
                WHERE user_id=%s AND room_id=%s AND booking_date=%s
@@ -503,18 +498,17 @@ def calendar_page(
         return redirect(f"/auth/login?error={urllib.parse.quote('請先登入系統')}")
 
     with connect() as db:
-        rooms = db.execute(
-            "SELECT room_id, room_code, name, floor, capacity, is_bookable FROM rooms "
-            "ORDER BY CASE WHEN floor='B1' THEN 0 ELSE floor::integer END, room_code"
-        ).fetchall()
+        rooms = list_rooms(db)
         items = db.execute(
             "SELECT item_id, item_name, description FROM borrowable_items WHERE is_active = true ORDER BY item_id"
         ).fetchall()
 
     if not rooms:
-        selected_room_id = 1
-    elif room_id is not None and any(r["room_id"] == room_id for r in rooms):
+        return page(request, "bookings/calendar.html", user=user, rooms=[])
+    if room_id is not None and any(r["room_id"] == room_id for r in rooms):
         selected_room_id = room_id
+    elif room_id is not None:
+        return redirect("/bookings/calendar?error=" + urllib.parse.quote("原教室已不存在，請重新選擇教室。"))
     else:
         bookable = [r for r in rooms if r["is_bookable"] is not False]
         selected_room_id = bookable[0]["room_id"] if bookable else rooms[0]["room_id"]

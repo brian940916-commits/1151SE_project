@@ -92,6 +92,36 @@ def test_reassignment_checks_teacher_conflicts_and_inactive_course_history(api):
     assert api.put(f'{BASE}/courses/{b}',json={'title':'x','teacher_id':1},headers=admin).status_code == 200
 
 
+def test_reassign_transfers_active_schedule_only_and_preserves_exceptions(api):
+    t1, t2, admin = headers(api), headers(api, 'teacher2'), headers(api, 'admin1')
+    cid = course(api, t1)
+    path = f'{BASE}/courses/{cid}'
+    old = formal(api, cid, admin).json()['series_id']
+    assert api.delete(f'{BASE}/series/{old}', headers=admin).status_code == 200
+    sid = formal(api, cid, admin).json()['series_id']
+    rid = change(api, sid, t1).json()['change_id']
+    payload = {'title': '接任課程', 'teacher_id': 2}
+    assert api.put(path, json=payload, headers=admin).status_code == 409
+    assert review(api, rid, admin).status_code == 200
+    # Only the moved occurrence conflicts with the new teacher's other class.
+    other = course(api, t2)
+    assert formal(api, other, admin, weekday=2, start_time='14:00', end_time='16:00').status_code == 201
+    blocked = api.put(path, json=payload, headers=admin)
+    assert blocked.status_code == 409 and blocked.json()['detail']['kinds'] == ['teacher']
+    assert api.get(path, headers=t1).json()['title'] == '軟體工程'
+    assert api.delete(f'{BASE}/courses/{other}', headers=admin).status_code == 200
+    assert api.put(path, json=payload, headers=admin).status_code == 200
+    assert api.get(path, headers=t1).status_code == 403
+    assert change(api, sid, t1).status_code == 403
+    rows = api.get(path + '/series', headers=t2).json()
+    assert [(r['teacher_id'], r['active']) for r in rows] == [(1, False), (2, True)]
+    assert rows[1]['version'] == 3
+    events = api.get(f'{BASE}/calendar?week_start=2027-02-08', headers=t2).json()['events']
+    assert len(events) == 2 and {e['teacher_username'] for e in events} == {'teacher2'}
+    assert any(e['date'] == '2027-02-10' and e['room_id'] == 2 for e in events)
+    assert api.put(path, headers=t2, json={'title': '更新'}).json()['teacher_id'] == 2
+
+
 def test_parallel_confirmation_cannot_double_book(api):
     t1,t2,admin=headers(api),headers(api,'teacher2'),headers(api,'admin1')
     a,b=course(api,t1),course(api,t2)

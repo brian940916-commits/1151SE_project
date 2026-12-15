@@ -57,6 +57,34 @@ def teacher(db, user_id):
         raise HTTPException(422, '必須指派已核准的老師')
 
 
+def reassign_teacher(db, course, teacher_id):
+    """Called under scheduling_lock, in the same transaction as the course update."""
+    from .availability import ensure_available, series_events
+
+    cid = course['course_id']
+    rows = db.execute('SELECT * FROM schedule_series WHERE course_id=%s ORDER BY series_id',
+                      (cid,)).fetchall()
+    proposed = []
+    for row in rows:
+        events = series_events(db, dict(row, teacher_id=teacher_id))
+        require_upcoming(events)
+        if row['active']:
+            proposed.extend(events)
+    lock_resources(db, [course['teacher_id'], teacher_id], [e['room_id'] for e in proposed])
+    teacher(db, teacher_id)
+    if not proposed:
+        return
+    pending = db.execute(
+        "SELECT 1 FROM schedule_change_requests JOIN schedule_series USING (series_id) "
+        "WHERE course_id=%s AND active AND status='pending' LIMIT 1", (cid,)
+    ).fetchone()
+    if pending:
+        raise HTTPException(409, '請先審核此課程的待處理調課申請，再改派老師。')
+    ensure_available(db, proposed, exclude_course=cid)
+    db.execute('UPDATE schedule_series SET teacher_id=%s, version=version+1 WHERE course_id=%s AND active',
+               (teacher_id, cid))
+
+
 def room(db, room_id, formal=False):
     row = db.execute('SELECT * FROM rooms WHERE room_id=%s', (room_id,)).fetchone()
     if not row:

@@ -4,24 +4,38 @@ import urllib.parse
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, Field
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
+from pydantic import BaseModel, Field, field_validator
 from starlette.routing import NoMatchFound
 
 from ..auth import admin, optional_user
 from ..db import connect
 from ..pages import page, redirect, verify_form
+from ..services.scheduling import scheduling_lock
 
 router = APIRouter()
+
+FLOORS = {"B1": "地下一樓", "1": "一樓", "2": "二樓", "3": "三樓", "4": "四樓", "5": "五樓"}
+FLOOR_ERROR = "請選擇管院樓層（B1、1 至 5 樓）。"
+# Unknown legacy values have no array position and sort last without a numeric cast.
+ROOM_ORDER = " ORDER BY array_position(%s::text[], floor) NULLS LAST, room_code"
 
 
 class RoomCreate(BaseModel):
     room_code: str = Field(min_length=1, max_length=50)
     name: str = Field(min_length=1, max_length=100)
-    floor: str = Field(min_length=1, max_length=20)
+    floor: str
     capacity: int | None = Field(default=None, gt=0)
     is_bookable: bool = True
     is_schedulable: bool = True
+
+    @field_validator("floor")
+    @classmethod
+    def validate_floor(cls, value: str) -> str:
+        value = value.strip()
+        if value not in FLOORS:
+            raise ValueError(FLOOR_ERROR)
+        return value
 
 
 @router.get("/", include_in_schema=False)
@@ -31,8 +45,8 @@ def home():
 
 def list_rooms(db):
     return db.execute(
-        "SELECT room_id,room_code,name,floor,capacity,is_bookable,is_schedulable FROM rooms "
-        "ORDER BY CASE WHEN floor='B1' THEN 0 ELSE floor::integer END,room_code"
+        "SELECT room_id,room_code,name,floor,capacity,is_bookable,is_schedulable FROM rooms" + ROOM_ORDER,
+        (list(FLOORS),),
     ).fetchall()
 
 
@@ -46,7 +60,6 @@ def rooms():
 def create_room(data: RoomCreate):
     clean_code = data.room_code.strip()
     clean_name = data.name.strip()
-    clean_floor = data.floor.strip()
     try:
         with connect() as db:
             return db.execute(
@@ -55,7 +68,7 @@ def create_room(data: RoomCreate):
                 VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING room_id, room_code, name, floor, capacity, is_bookable, is_schedulable
                 """,
-                (clean_code, clean_name, clean_floor, data.capacity, data.is_bookable, data.is_schedulable),
+                (clean_code, clean_name, data.floor, data.capacity, data.is_bookable, data.is_schedulable),
             ).fetchone()
     except UniqueViolation:
         raise HTTPException(status_code=409, detail=f"教室代碼「{clean_code}」已存在，請勿重複新增")
@@ -66,13 +79,14 @@ def spaces(request: Request, user=Depends(optional_user)):
     with connect() as db:
         entries = db.execute(
             "SELECT room_id, room_code, name, floor, capacity, is_bookable, is_schedulable, cover_url FROM rooms "
-            "LEFT JOIN room_profiles USING (room_id) "
-            "ORDER BY CASE WHEN floor='B1' THEN 0 ELSE floor::integer END, room_code"
+            "LEFT JOIN room_profiles USING (room_id)" + ROOM_ORDER,
+            (list(FLOORS),),
         ).fetchall()
-    floors = {}
+    floors = {floor: [] for floor in FLOORS}
     for entry in entries:
-        floors.setdefault(entry["floor"], []).append(entry)
-    return page(request, "spaces/list.html", user=user, floors=floors, count=len(entries))
+        floor = entry["floor"] if entry["floor"] in FLOORS else "unknown"
+        floors.setdefault(floor, []).append(entry)
+    return page(request, "spaces/list.html", user=user, levels=FLOORS, floors=floors, count=len(entries))
 
 
 @router.get("/spaces/{room_id}", include_in_schema=False)
@@ -82,31 +96,74 @@ def room_detail(request: Request, room_id: int, user=Depends(optional_user)):
         booking_url = request.url_for("calendar_page").include_query_params(room_id=room_id)
     except NoMatchFound:
         booking_url = None
-    return page(request, "spaces/detail.html", user=user, room=room, booking_url=booking_url)
+    return page(request, "spaces/detail.html", user=user, room=room, levels=FLOORS, booking_url=booking_url)
 
 
 def get_room(room_id: int):
     with connect() as db:
-        room = db.execute(
-            "SELECT room_id, room_code, name, floor, capacity, is_bookable, is_schedulable, "
-            "managing_office, key_instructions, equipment, cover_url, photo_url, panorama_embed_url, source_url "
-            "FROM rooms LEFT JOIN room_profiles USING (room_id) WHERE room_id = %s",
-            (room_id,),
-        ).fetchone()
+        return _read_room(db, room_id)
+
+
+def _read_room(db, room_id: int, *, lock=False):
+    if lock:
+        # Read the profile in a new snapshot after any concurrent editor commits.
+        db.execute("SELECT room_id FROM rooms WHERE room_id=%s FOR UPDATE", (room_id,))
+    room = db.execute(
+        "SELECT room_id, room_code, name, floor, capacity, is_bookable, is_schedulable, "
+        "managing_office, key_instructions, equipment, cover_url, photo_url, panorama_embed_url, source_url "
+        "FROM rooms LEFT JOIN room_profiles USING (room_id) WHERE room_id = %s",
+        (room_id,),
+    ).fetchone()
     if room is None:
         raise HTTPException(404, "找不到這間教室。")
     return room
 
 
 def edit_version(room):
-    values = [room[field] for field in ("name", "floor", "capacity", "managing_office", "key_instructions", "equipment")]
-    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(room, sort_keys=True).encode()).hexdigest()
+
+
+def _delete_room(room_id: int, *, version=None, confirm_code=None):
+    try:
+        with connect() as db:
+            scheduling_lock(db)
+            room = _read_room(db, room_id, lock=True)
+            if version is not None and version != edit_version(room):
+                raise HTTPException(409, "教室資料已變更，請重新整理並確認後再刪除。")
+            if confirm_code is not None and confirm_code.strip() != room["room_code"]:
+                raise HTTPException(422, "輸入的房號不符，未刪除教室。")
+            # Only profiles and photos cascade. All booking and schedule FKs restrict deletion.
+            db.execute("DELETE FROM rooms WHERE room_id=%s", (room_id,))
+    except ForeignKeyViolation as exc:
+        raise HTTPException(
+            409, "此教室已有借用、志願、課表或調課紀錄，無法刪除。若要停用，請關閉借用並禁止排課。"
+        ) from exc
+
+
+@router.delete("/api/admin/rooms/{room_id}", status_code=204, dependencies=[Depends(admin)])
+def delete_room(room_id: int):
+    _delete_room(room_id)
+
+
+@router.post("/admin/spaces/{room_id}/delete", dependencies=[Depends(admin), Depends(verify_form)],
+             include_in_schema=False)
+def web_delete_room(request: Request, room_id: int, version: Annotated[str, Form()],
+                    confirm_code: Annotated[str, Form()], user=Depends(admin)):
+    try:
+        _delete_room(room_id, version=version, confirm_code=confirm_code)
+    except HTTPException as exc:
+        if exc.status_code not in (409, 422):
+            raise
+        room = get_room(room_id)
+        return page(request, "spaces/edit.html", user=user, room=room, levels=FLOORS, version=edit_version(room),
+                    status=exc.status_code, error=exc.detail)
+    return redirect("/spaces?notice=room-deleted")
 
 
 @router.get("/admin/spaces/{room_id}/edit", include_in_schema=False)
 def edit_room(request: Request, room_id: int, user=Depends(admin)):
     room = get_room(room_id)
-    return page(request, "spaces/edit.html", user=user, room=room, version=edit_version(room))
+    return page(request, "spaces/edit.html", user=user, room=room, levels=FLOORS, version=edit_version(room))
 
 
 @router.post("/admin/spaces/{room_id}/edit", dependencies=[Depends(verify_form)], include_in_schema=False)
@@ -126,6 +183,7 @@ def update_room(
     user=Depends(admin),
 ):
     items = [line.strip() for line in equipment.splitlines() if line.strip()]
+    floor = floor.strip()
     values = dict(
         name=name.strip(),
         floor=floor,
@@ -137,8 +195,8 @@ def update_room(
     error = None
     if not values["name"] or "\x00" in (name + managing_office + key_instructions + equipment):
         error = "請填寫教室名稱，並確認文字內容有效。"
-    elif floor not in ("B1", "1", "2", "3", "4", "5"):
-        error = "請選擇管院樓層。"
+    elif floor not in FLOORS:
+        error = FLOOR_ERROR
     elif values["capacity"] and not (
         values["capacity"].isascii()
         and values["capacity"].isdigit()
@@ -150,6 +208,7 @@ def update_room(
         return page(
             request,
             "spaces/edit.html",
+            levels=FLOORS,
             user=user,
             room=get_room(room_id) | values,
             version=version,
@@ -157,18 +216,12 @@ def update_room(
             error=error,
         )
     with connect() as db:
-        if not db.execute("SELECT room_id FROM rooms WHERE room_id=%s FOR UPDATE", (room_id,)).fetchone():
-            raise HTTPException(404, "找不到這間教室。")
-        current = db.execute(
-            "SELECT room_id, room_code, name, floor, capacity, is_bookable, is_schedulable, "
-            "managing_office, key_instructions, equipment FROM rooms "
-            "LEFT JOIN room_profiles USING (room_id) WHERE room_id=%s",
-            (room_id,),
-        ).fetchone()
+        current = _read_room(db, room_id, lock=True)
         if edit_version(current) != version:
             return page(
                 request,
                 "spaces/edit.html",
+                levels=FLOORS,
                 user=user,
                 room=current | values,
                 version=version,
@@ -213,6 +266,8 @@ def web_create_room(
     clean_floor = floor.strip()
     if not clean_code or not clean_name or not clean_floor:
         return redirect(f"/spaces?error={urllib.parse.quote('房號、名稱與樓層為必填欄位')}")
+    if clean_floor not in FLOORS:
+        return redirect(f"/spaces?error={urllib.parse.quote(FLOOR_ERROR)}")
 
     parsed_capacity: int | None = None
     if capacity and capacity.strip():

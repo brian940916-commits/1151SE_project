@@ -1,5 +1,11 @@
+-- run.bat 每次啟動都執行 init。只在全新目錄匯入，避免復原管理員已刪除的教室。
 -- 管院教室空間目錄第 1–3 頁；管451 的兩個校方容量來源有差異。
-INSERT INTO rooms (room_code, name, floor, capacity) VALUES
+WITH first_run AS (
+    INSERT INTO seed_history (seed_name) VALUES ('initial_rooms')
+    ON CONFLICT DO NOTHING RETURNING seed_name
+)
+INSERT INTO rooms (room_code, name, floor, capacity)
+SELECT * FROM (VALUES
     ('管457', '一般教室', '4', 60),
     ('管451', '研討室', '4', NULL),
     ('管443', '一般教室', '4', 50),
@@ -34,6 +40,8 @@ INSERT INTO rooms (room_code, name, floor, capacity) VALUES
     ('管112', '一般教室', '1', 50),
     ('管B15', '未來教室', 'B1', 40),
     ('管B11', '一般教室', 'B1', 100)
+) AS defaults
+WHERE EXISTS (SELECT 1 FROM first_run) AND NOT EXISTS (SELECT 1 FROM rooms)
 ON CONFLICT (room_code) DO NOTHING;
 
 -- 預設可借用物品測試資料

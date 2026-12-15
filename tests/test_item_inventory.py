@@ -2,7 +2,7 @@
 """
 
 import sys
-from datetime import date, time, timedelta
+from datetime import time, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "api"))
 from app.auth import current_user
 from app.db import connect
 from app.main import Credentials, login
+from app.services import scheduling
 from app.routers.bookings import (
     BookingCreate,
     ReviewDecision,
@@ -23,25 +24,17 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
 
-def test_laptop_inventory_limit():
+def test_laptop_inventory_limit(api):
     print("=" * 60)
     print("測試：跨教室物品庫存重疊計算與核准攔截（五台筆電不可借出六台）")
     print("=" * 60)
 
     # 1. 取得管理員與測試學生 Token
-    adm_login = login(Credentials(username="admin", password="passw0rd"))
+    adm_login = login(Credentials(username="admin1", password="password123"))
     admin_obj = current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=adm_login["access_token"]))
 
-    # 取得或建立測試學生
-    with connect() as db:
-        user_row = db.execute("SELECT user_id, username, role, approval_status FROM users WHERE role='student' LIMIT 1").fetchone()
-    if not user_row:
-        from app.main import Registration, register
-        reg = register(Registration(username="test_student_inv", password="password123", role="student"))
-        stu_login = login(Credentials(username="test_student_inv", password="password123"))
-        user = current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=stu_login["access_token"]))
-    else:
-        user = user_row
+    stu_login = login(Credentials(username="student1", password="password123"))
+    user = current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=stu_login["access_token"]))
 
     # 2. 取得「筆電」與多間教室
     with connect() as db:
@@ -52,13 +45,9 @@ def test_laptop_inventory_limit():
         assert laptop_total == 5, f"預設筆電總量應為 5，目前為 {laptop_total}"
 
         rooms = db.execute("SELECT room_id, room_code FROM rooms ORDER BY room_id LIMIT 10").fetchall()
-        assert len(rooms) >= 6, "至少需要 6 間教室進行測試"
+        assert len(rooms) >= 7, "至少需要 7 間教室進行測試"
 
-    test_date = date.today() + timedelta(days=2)
-
-    # 清理該日期的舊預約
-    with connect() as db:
-        db.execute("DELETE FROM bookings WHERE booking_date = %s", (test_date,))
+    test_date = scheduling.local_now().date() + timedelta(days=2)
 
     print(f"✔ 準備就緒：物品「{laptop['item_name']}」總量為 {laptop_total} 台，測試日期 {test_date}")
 
@@ -158,4 +147,5 @@ def test_laptop_inventory_limit():
 
 
 if __name__ == "__main__":
-    test_laptop_inventory_limit()
+    import pytest
+    raise SystemExit(pytest.main([__file__]))

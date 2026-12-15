@@ -100,9 +100,11 @@ def update_course(course_id: int, data: CourseInput, user=Depends(current_user))
         store.scheduling_lock(db)
         old = store.get_course(db, course_id, user, active=True)
         if data.teacher_id is not None and data.teacher_id != old['teacher_id']:
-            raise HTTPException(409, '課程建立後不能更改指派老師；請新增課程並在建立時指派老師')
-        return db.execute('UPDATE courses SET title=%s WHERE course_id=%s RETURNING *',
-                          (data.title, course_id)).fetchone()
+            if user['role'] != 'admin':
+                raise HTTPException(403, '只有管理員能改派授課老師')
+            store.reassign_teacher(db, old, data.teacher_id)
+        return db.execute('UPDATE courses SET title=%s, teacher_id=%s WHERE course_id=%s RETURNING *',
+                          (data.title, data.teacher_id or old['teacher_id'], course_id)).fetchone()
 
 
 @router.delete('/courses/{course_id}')

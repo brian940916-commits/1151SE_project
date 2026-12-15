@@ -18,6 +18,7 @@ notices = {
     "password-changed": "密碼已成功修改！",
     "photo-updated": "已更新照片。",
     "room-updated": "已儲存教室資料。",
+    "room-deleted": "已刪除教室及其照片。",
     "room-created": "已成功新增空間教室！",
     "photo-removed": "已移除照片。",
     "booking-cancelled": "已取消借用申請。",
