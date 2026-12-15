@@ -213,3 +213,30 @@ def test_calendar_reads_one_committed_snapshot(api,monkeypatch):
     monkeypatch.setattr(router,'connect',lambda:ConcurrentConnection.connect(url,row_factory=dict_row))
     events=api.get(f'{BASE}/calendar?week_start=2027-02-01',headers=t1).json()['events']
     assert [(e['date'],e['start_time']) for e in events]==[('2027-02-02','10:00:00')]
+
+
+def test_workspace_counts_and_permissions(api):
+    path = f'{BASE}/bootstrap'
+    assert api.get(path).status_code == 401
+    assert api.get(path, headers=headers(api, 'student1')).status_code == 403
+    teacher = headers(api)
+    admin = headers(api, 'admin1')
+    own = course(api, teacher)
+    other = course(api, headers(api, 'teacher2'))
+    for weekday in (1, 2):
+        response = api.post(f'{BASE}/courses/{own}/preferences', headers=teacher, json=slot(weekday=weekday))
+        assert response.status_code == 201
+        assert formal(api, own, admin, weekday=weekday).status_code == 201
+
+    sidebar = api.get(path, headers=teacher).json()
+    assert [row['course_id'] for row in sidebar['courses']] == [own]
+    assert sidebar['teachers'] == sidebar['pending_changes'] == []
+    assert sidebar['courses'][0]['preference_count'] == 2
+    assert sidebar['courses'][0]['series_count'] == 2
+    overview = api.get(path, headers=admin).json()
+    assert overview['rooms'] == api.get('/api/rooms').json()
+    assert overview['teachers'] == api.get(f'{BASE}/teachers', headers=admin).json()
+    assert [row['course_id'] for row in overview['courses']] == [own, other]
+    assert overview['courses'][1]['series_count'] == 0
+    assert api.delete(f'{BASE}/courses/{own}', headers=admin).status_code == 200
+    assert api.get(path, headers=teacher).json()['courses'] == []

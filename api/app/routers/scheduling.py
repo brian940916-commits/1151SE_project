@@ -3,6 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from .spaces import list_rooms
 from ..auth import current_user, admin
 from ..db import connect
 from ..scheduling_models import CourseInput, SlotInput, ChangeInput, ReviewInput
@@ -11,10 +12,51 @@ from ..services import scheduling as store
 router = APIRouter(prefix='/api/scheduling', tags=['志願排課'])
 
 
+def approved_teachers(db):
+    return db.execute(
+        "SELECT user_id, username FROM users WHERE role='teacher' AND approval_status='approved' ORDER BY user_id"
+    ).fetchall()
+
+
 @router.get('/teachers')
 def teachers(user=Depends(admin)):
     with connect() as db:
-        return db.execute("SELECT user_id,username FROM users WHERE role='teacher' AND approval_status='approved' ORDER BY user_id").fetchall()
+        return approved_teachers(db)
+
+
+@router.get('/bootstrap')
+def bootstrap(user=Depends(current_user)):
+    """Load sidebar counts and selectors in a fixed number of queries."""
+    store.require_staff(user)
+    is_admin = user['role'] == 'admin'
+    with connect() as db:
+        db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        # Aggregate separately so multiple preferences and series do not multiply each other.
+        rows = db.execute("""
+            SELECT c.course_id, c.title, c.teacher_id, u.username AS teacher_username,
+                   coalesce(p.total, 0) AS preference_count, coalesce(s.total, 0) AS series_count
+            FROM courses c JOIN users u ON u.user_id = c.teacher_id
+            LEFT JOIN (
+                SELECT course_id, count(*) AS total FROM schedule_preferences GROUP BY course_id
+            ) p USING (course_id)
+            LEFT JOIN (
+                SELECT course_id, count(*) AS total FROM schedule_series WHERE active GROUP BY course_id
+            ) s USING (course_id)
+            WHERE c.active AND (%s OR c.teacher_id = %s)
+            ORDER BY c.course_id
+        """, (is_admin, user['user_id'])).fetchall()
+        pending = []
+        if is_admin:
+            pending = db.execute("""
+                SELECT change_id, series_id, scope, effective_date, new_date, start_time, end_time, room_id, note
+                FROM schedule_change_requests WHERE status='pending' ORDER BY change_id
+            """).fetchall()
+        return {
+            'courses': rows,
+            'rooms': list_rooms(db),
+            'teachers': approved_teachers(db) if is_admin else [],
+            'pending_changes': pending,
+        }
 
 
 @router.get('/courses')

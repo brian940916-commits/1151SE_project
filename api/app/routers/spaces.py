@@ -29,13 +29,17 @@ def home():
     return redirect("/spaces")
 
 
+def list_rooms(db):
+    return db.execute(
+        "SELECT room_id,room_code,name,floor,capacity,is_bookable,is_schedulable FROM rooms "
+        "ORDER BY CASE WHEN floor='B1' THEN 0 ELSE floor::integer END,room_code"
+    ).fetchall()
+
+
 @router.get("/api/rooms")
 def rooms():
     with connect() as db:
-        return db.execute(
-            "SELECT room_id,room_code,name,floor,capacity,is_bookable,is_schedulable FROM rooms "
-            "ORDER BY CASE WHEN floor='B1' THEN 0 ELSE floor::integer END,room_code"
-        ).fetchall()
+        return list_rooms(db)
 
 
 @router.post("/api/admin/rooms", status_code=201, dependencies=[Depends(admin)])

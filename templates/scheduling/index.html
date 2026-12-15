@@ -268,13 +268,11 @@
 <script>
 (() => {
   const csrfToken = {{ csrf|tojson }};
-  let me = null;
+  const me = {{ user|tojson }};
   let courseRows = [];
   let teacherRows = [];
   let roomRows = [];
   let calendarData = { events: [], bookings: [], preferences: [], pending_changes: [] };
-  let allPreferencesMap = new Map(); // course_id -> [pref]
-  let allSeriesMap = new Map();      // course_id -> [series]
   let pendingMove = null;
   let moveSubmitting = false;
   let slotDialogState = null;
@@ -392,24 +390,8 @@
   // =========================================================================
   // 資料載入與並發同步
   // =========================================================================
-  async function loadCoursesAndMeta() {
-    const courses = (await api('/api/scheduling/courses')).filter(c => c.active !== false);
-    courseRows = courses;
-    allPreferencesMap = new Map();
-    allSeriesMap = new Map();
-    await Promise.all(courses.map(async (c) => {
-      const [prefs, sers] = await Promise.all([
-        api(`/api/scheduling/courses/${c.course_id}/preferences`),
-        api(`/api/scheduling/courses/${c.course_id}/series`),
-      ]);
-      allPreferencesMap.set(c.course_id, prefs || []);
-      allSeriesMap.set(c.course_id, (sers || []).filter(s => s.active !== false));
-    }));
-    populateSelects();
-    renderSidebarAndUnscheduled();
-  }
-
   let calendarVersion = 0;
+  let pendingWorkspace = null;
   async function loadCalendar() {
     const version = ++calendarVersion;
     $('conflicts').replaceChildren();
@@ -417,8 +399,20 @@
     $('conflictWeek').textContent = '';
     const start = $('weekStart').value;
     if (!start) return;
-    const data = await api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`);
+    const [data, workspace] = await Promise.all([
+      api(`/api/scheduling/calendar?week_start=${encodeURIComponent(start)}`),
+      pendingWorkspace,
+    ]);
     if (version !== calendarVersion) return;
+    if (workspace) {
+      pendingWorkspace = null;
+      roomRows = workspace.rooms;
+      teacherRows = workspace.teachers;
+      courseRows = workspace.courses;
+      populateSelects();
+      renderSidebarAndUnscheduled();
+      if (me.role === 'admin') renderAdmin(workspace.pending_changes);
+    }
     calendarData = data;
     $('conflictWeek').textContent = `${start} ～ ${addDays(start, 6)}`;
     $('loadConflicts').disabled = false;
@@ -426,12 +420,9 @@
     renderSummary();
   }
 
-  async function loadAdmin() {
-    if (me?.role !== 'admin') return;
-    const rows = await api('/api/scheduling/changes');
+  function renderAdmin(pending) {
     const container = $('changes');
     container.replaceChildren();
-    const pending = rows.filter(x => x.status === 'pending');
     if (!pending.length) {
       const empty = document.createElement('div');
       empty.className = 'item muted';
@@ -476,8 +467,14 @@
   }
 
   async function refreshAll() {
-    await Promise.all([loadCoursesAndMeta(), loadCalendar(), loadAdmin()]);
-    renderSummary();
+    if (!$('weekStart').value) $('weekStart').value = mondayStr;
+    const request = api('/api/scheduling/bootstrap');
+    pendingWorkspace = request;
+    try {
+      await loadCalendar();
+    } finally {
+      if (pendingWorkspace === request) pendingWorkspace = null;
+    }
   }
 
   // =========================================================================
@@ -493,21 +490,20 @@
 
     let unschedCount = 0;
     for (const c of courseRows) {
-      const prefs = allPreferencesMap.get(c.course_id) || [];
-      const sers = allSeriesMap.get(c.course_id) || [];
+      const { preference_count: preferenceCount, series_count: seriesCount } = c;
       const isMine = Number(c.teacher_id) === Number(me.user_id);
       const tName = teacherName(c.teacher_id, c.teacher_username);
 
-      if (sers.length === 0 && prefs.length === 0) {
+      if (seriesCount === 0 && preferenceCount === 0) {
         unschedCount++;
         unschedEl.append(buildUnscheduledPill(c, tName));
       }
 
       if (q && !c.title.toLowerCase().includes(q) && !tName.toLowerCase().includes(q)) continue;
       if (mode === 'mine' && !isMine) continue;
-      if (mode === 'unscheduled' && (sers.length > 0 || prefs.length > 0)) continue;
-      if (mode === 'has-pref' && prefs.length === 0) continue;
-      if (mode === 'has-formal' && sers.length === 0) continue;
+      if (mode === 'unscheduled' && (seriesCount > 0 || preferenceCount > 0)) continue;
+      if (mode === 'has-pref' && preferenceCount === 0) continue;
+      if (mode === 'has-formal' && seriesCount === 0) continue;
 
       const card = document.createElement('div');
       card.className = 'sched-course-card';
@@ -531,9 +527,9 @@
       const meta = document.createElement('div');
       meta.className = 'sched-course-meta';
       const badges = [];
-      if (sers.length) badges.push(`正式 ${sers.length} 筆`);
-      if (prefs.length) badges.push(`志願 ${prefs.length} 筆`);
-      if (!sers.length && !prefs.length) badges.push('未排時段');
+      if (seriesCount) badges.push(`正式 ${seriesCount} 筆`);
+      if (preferenceCount) badges.push(`志願 ${preferenceCount} 筆`);
+      if (!seriesCount && !preferenceCount) badges.push('未排時段');
       meta.textContent = `${tName} · ${badges.join(' / ')}`;
 
       body.append(titleRow, meta);
@@ -684,8 +680,7 @@
       me.role === 'admin' || Number(e.teacher_id) === Number(me.user_id)
     );
     const hours = formalEvents.reduce((acc, e) => acc + (minutesOf(e.end_time) - minutesOf(e.start_time)) / 60, 0);
-    let prefTotal = 0;
-    for (const prefs of allPreferencesMap.values()) prefTotal += prefs.length;
+    const prefTotal = courseRows.reduce((total, course) => total + course.preference_count, 0);
     const pendTotal = (calendarData.pending_changes || []).length;
     $('schedSummaryText').textContent = `本週正式課 ${Number.isInteger(hours) ? hours : hours.toFixed(1)} 小時 · 志願 ${prefTotal} 筆 · 待審調課 ${pendTotal} 筆`;
   }
@@ -1749,7 +1744,6 @@
   // 認證與事件初始化
   // =========================================================================
   async function loadWorkspace() {
-    me = await api('/api/auth/me');
     if (me.role !== 'teacher' && me.role !== 'admin') {
       $('identity').textContent = `已登入：${me.username}（學生）。志願排課僅限老師與管理員使用。`;
       $('workspace').classList.add('hidden');
@@ -1765,10 +1759,6 @@
     $('courseTeacherField').classList.toggle('hidden', me.role !== 'admin');
     $('courseTeacher').required = me.role === 'admin';
 
-    if (me.role === 'admin') {
-      teacherRows = await api('/api/scheduling/teachers');
-    }
-    roomRows = await api('/api/rooms');
     await refreshAll();
     message('', '');
   }
