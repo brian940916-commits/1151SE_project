@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}新增教室{% endblock %}
+{% block content %}
+<a href="/spaces">返回管院教室清單</a>
+<h1>新增教室</h1>
+<form class="account room-create" method="post" action="/admin/rooms">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="room-fields">
+    <input type="hidden" name="map_mode" value="fixed">
+    <label>所在樓層
+      <select name="floor" required>
+        {% for f in levels %}
+          <option value="{{ f }}" {% if f == '1' %}selected{% endif %}>{{ f }} 樓</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>教室房號
+      <select name="room_code" required>
+        <option value="">請選擇房號或點選右側平面圖</option>
+      </select>
+    </label>
+    <label>空間名稱
+      <input name="name" placeholder="選取房號後自動帶入，可自行修改" maxlength="100" required>
+    </label>
+    <label>容納人數（容量） <small>待確認可留白</small>
+      <input type="number" name="capacity" min="1" max="1000" placeholder="例：50">
+    </label>
+    <div class="checkbox-group">
+      <label class="checkbox-option"><input type="checkbox" name="is_bookable" value="true" checked> 開放預約借用</label>
+      <label class="checkbox-option"><input type="checkbox" name="is_schedulable" value="true" checked> 開放排課使用</label>
+    </div>
+  </div>
+  {% include "spaces/map_picker.html" %}
+  <button type="submit">確認新增教室</button>
+</form>
+{% endblock %}

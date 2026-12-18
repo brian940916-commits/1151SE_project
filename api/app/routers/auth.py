@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from pydantic import ValidationError
 
-from .. import accounts
+from .. import accounts, mfa
 from ..auth import admin, current_user, optional_user, revoke, session_token
 from ..pages import cookie_options, page, redirect, verify_form
 
@@ -14,6 +14,7 @@ web = APIRouter(include_in_schema=False)
 
 api.post("/auth/register", status_code=201)(accounts.register)
 api.post("/auth/login")(accounts.login)
+api.post("/auth/verify")(mfa.verify)
 api.get("/admin/pending", dependencies=[Depends(admin)])(accounts.pending)
 api.post("/admin/users/{user_id}/review", dependencies=[Depends(admin)])(accounts.review)
 
@@ -95,11 +96,56 @@ def login_form(
         error = exc.detail if isinstance(exc, HTTPException) else "請確認帳號格式及密碼長度。"
         status = exc.status_code if isinstance(exc, HTTPException) else 422
         return page(request, "auth/login.html", user=user, error=error, status=status, username=username, destination=destination)
+    if result.get("requires_2fa"):
+        return page(request, "auth/verify.html", challenge=result["challenge"], destination=destination)
+    return finish_login(request, result, destination)
+
+
+@web.post("/auth/verify", dependencies=[Depends(verify_form)])
+def verify_login(request: Request, challenge: Annotated[str, Form()], code: Annotated[str, Form()],
+                 destination: Annotated[str, Form()] = ""):
+    try:
+        result = mfa.verify(mfa.Verification(challenge=challenge, code=code.strip()))
+    except (HTTPException, ValidationError) as exc:
+        if isinstance(exc, ValidationError):
+            raise HTTPException(422, "驗證資料格式錯誤。") from None
+        return page(request, "auth/verify.html", challenge=challenge, destination=destination,
+                    status=exc.status_code, error=exc.detail)
+    return finish_login(request, result, destination)
+
+
+def finish_login(request, result, destination):
     revoke(request.cookies.get("access_token"))
     response = redirect("/scheduling" if destination == "scheduling" else "/spaces?notice=login")
+    if result.get("recovery_code"):
+        response = page(request, "auth/two_factor.html", recovery_code=result["recovery_code"],
+                        signed_in=True, destination=response.headers["location"])
     options = cookie_options(request)
     response.set_cookie("access_token", result["access_token"], max_age=28800, **options)
     response.set_cookie("csrf_token", secrets.token_urlsafe(32), **options)
+    return response
+
+
+@web.get("/auth/two-factor")
+def two_factor(request: Request, user=Depends(current_user)):
+    return page(request, "auth/two_factor.html", user=user, enabled=mfa.enabled(user))
+
+
+@web.post("/auth/two-factor", dependencies=[Depends(verify_form)])
+def manage_factor(request: Request, action: Annotated[str, Form()], password: Annotated[str, Form()],
+                  code: Annotated[str, Form()] = "", user=Depends(current_user)):
+    try:
+        if action == "begin":
+            return page(request, "auth/two_factor.html", user=user, **mfa.begin(user, password))
+        if action not in ("enable", "disable"):
+            raise HTTPException(400, "請選擇有效操作。")
+        result = mfa.configure(user, action, code.strip(), password)
+    except HTTPException as exc:
+        return page(request, "auth/two_factor.html", user=user, enabled=mfa.enabled(user),
+                    retry=action == "enable", error=exc.detail, status=exc.status_code)
+    response = page(request, "auth/two_factor.html", completed=True, **result)
+    response.delete_cookie("access_token")
+    response.delete_cookie("csrf_token")
     return response
 
 

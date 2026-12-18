@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}驗證登入{% endblock %}
+{% block content %}
+<h1>兩步驟驗證</h1>
+<form class="account" method="post" action="/auth/verify">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="challenge" value="{{ challenge }}">
+  <input type="hidden" name="destination" value="{{ destination }}">
+  <p>請在五分鐘內輸入驗證器 App 的六位數驗證碼。無法使用手機時，可輸入一次性復原碼。</p>
+  <label>驗證碼或復原碼<input name="code" autocomplete="one-time-code" maxlength="64" required autofocus></label>
+  <button>驗證並登入</button>
+  <a href="/auth/login">返回登入頁</a>
+</form>
+{% endblock %}

@@ -58,7 +58,15 @@ py -m venv .venv
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-在本機編輯 .env，把 DATABASE_URL 換成自己的資料庫連線字串（密碼含 URL 特殊字元需百分比編碼）。不要將 .env 上傳 GitHub。接著執行：
+在本機編輯 .env，把 DATABASE_URL 換成自己的資料庫連線字串（密碼含 URL 特殊字元需百分比編碼）。不要將 .env 上傳 GitHub。首次設定時，使用下列指令在本機產生兩把獨立金鑰，將輸出填入 .env 的同名欄位。已有金鑰時請保留原值。
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; from cryptography.fernet import Fernet; print('JWT_SECRET='+secrets.token_urlsafe(48)); print('TOTP_KEY='+Fernet.generate_key().decode())"
+```
+
+正式環境請在 Vercel 設定專用的 `JWT_SECRET` 和 `TOTP_KEY`，所有執行個體共用相同設定。先套用 `database/migrations/009_user_totp.sql` 再切換程式。更換簽章金鑰會讓舊 JWT 失效。請妥善備份驗證器加密金鑰，直接替換會造成既有驗證器密鑰無法解密。
+
+接著執行以下指令。
 
 ```powershell
 .\.venv\Scripts\python.exe api/manage.py init
@@ -95,6 +103,28 @@ $env:DATABASE_URL = $env:SCHEDULING_TEST_DATABASE_URL
 .\.venv\Scripts\python.exe tests/test_e2e_database.py
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+## 既有測試站升級流程
+
+1. 在 Neon 的 SQL Editor 選擇與 Vercel 的 DATABASE_URL 相符的分支及資料庫。已套用 001 至 008 的站台只需執行 [009_user_totp.sql](database/migrations/009_user_totp.sql) 全文。此腳本只建立驗證器資料表，不會匯入本機教室資料。
+2. 執行下方查詢，確認三個欄位都回傳表名。若有空值，先核對資料庫及既有 migrations。
+
+```sql
+SELECT to_regclass('public.users') AS users_table,
+       to_regclass('public.auth_sessions') AS sessions_table,
+       to_regclass('public.user_totp') AS totp_table;
+```
+
+3. 按上方的金鑰產生指令設定 Vercel Production 的 JWT_SECRET 及 TOTP_KEY。若已設定請保留。單獨儲存每個值，保留結尾的等號。不要把金鑰貼到 SQL Editor 或提交至 GitHub。
+4. 確認資料表與金鑰就緒後再合併到 main。部署完成後重新登入，使用個人測試帳號驗證綁定與二次登入。若要在 Preview 測試，請使用獨立的測試資料庫及金鑰。
+
+## 兩步驟驗證與平面圖
+
+- 登入後選「兩步驟驗證」，輸入目前密碼，使用驗證器 App 掃描 QR Code 或輸入設定金鑰。十分鐘內以密碼與六位數動態碼確認，再將單次復原碼另存於安全處。啟用或停用會登出所有裝置。請用個人帳號測試，避免鎖住共用 Demo 帳號。
+- 已綁定的帳號須在密碼驗證後五分鐘內完成第二步。驗證碼每 30 秒更換，已使用的時段不可重用。連續五次驗證失敗會暫停五分鐘。使用復原碼登入會換發新的單次復原碼。遺失手機時可用新復原碼和密碼停用，再重新綁定。
+- API 呼叫 `POST /api/auth/login`。若收到 `requires_2fa: true`，將最新的 `challenge` 和字串 `code` 送至 `POST /api/auth/verify`。成功後取得八小時 HS256 JWT，使用復原碼時另回傳 `recovery_code`。伺服器會檢查簽章、期限、簽發者、受眾及資料庫工作階段。登出可立即撤銷憑證。升級前的舊憑證須重新登入。
+- 管理員從上方「新增教室」選擇樓層，點選白色房間或從選單選取房號。系統會帶入可修改的空間名稱，儲存後原方框會變藍。點選新增頁的藍色房間可直接編輯資料。在教室清單的平面圖點選藍色房間則可查看詳情。
+- 平面圖依樓層和房號配對，房間數量、形狀及位置固定。未對應原圖的舊資料仍保留在教室清單及圖下方。
 
 ## 組員串接
 

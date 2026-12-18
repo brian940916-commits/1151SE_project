@@ -10,7 +10,7 @@ from starlette.routing import NoMatchFound
 
 from ..auth import admin, optional_user
 from ..db import connect
-from ..pages import page, redirect, verify_form
+from ..pages import page, redirect, templates, verify_form
 from ..services.scheduling import scheduling_lock
 
 router = APIRouter()
@@ -82,11 +82,23 @@ def spaces(request: Request, user=Depends(optional_user)):
             "LEFT JOIN room_profiles USING (room_id)" + ROOM_ORDER,
             (list(FLOORS),),
         ).fetchall()
+    return page(request, "spaces/list.html", user=user, levels=FLOORS,
+                floors=_rooms_by_floor(entries), count=len(entries))
+
+
+def _rooms_by_floor(entries):
     floors = {floor: [] for floor in FLOORS}
     for entry in entries:
         floor = entry["floor"] if entry["floor"] in FLOORS else "unknown"
         floors.setdefault(floor, []).append(entry)
-    return page(request, "spaces/list.html", user=user, levels=FLOORS, floors=floors, count=len(entries))
+    return floors
+
+
+@router.get("/admin/rooms", include_in_schema=False)
+def create_room_page(request: Request, user=Depends(admin)):
+    with connect() as db:
+        floors = _rooms_by_floor(list_rooms(db))
+    return page(request, "spaces/create.html", user=user, levels=FLOORS, floors=floors)
 
 
 def _booking_url(request: Request, room_id: int):
@@ -276,6 +288,7 @@ def web_create_room(
     capacity: Annotated[str | None, Form()] = None,
     is_bookable: Annotated[str | None, Form()] = None,
     is_schedulable: Annotated[str | None, Form()] = None,
+    map_mode: Annotated[str, Form()] = "",
     user=Depends(admin),
 ):
     clean_code = room_code.strip()
@@ -285,6 +298,12 @@ def web_create_room(
         return redirect(f"/spaces?error={urllib.parse.quote('房號、名稱與樓層為必填欄位')}")
     if clean_floor not in FLOORS:
         return redirect(f"/spaces?error={urllib.parse.quote(FLOOR_ERROR)}")
+
+    if map_mode == "fixed":
+        plan = templates.env.get_template(f"spaces/plans/{clean_floor}.html").module
+        if not any(num and kind == "room" and clean_code == f"管{num}"
+                   for *_, num, label, kind in plan.blocks):
+            raise HTTPException(422, "請選擇該樓層平面圖上的教室房號。")
 
     parsed_capacity: int | None = None
     if capacity and capacity.strip():
@@ -307,7 +326,7 @@ def web_create_room(
                 """,
                 (clean_code, clean_name, clean_floor, parsed_capacity, bookable_bool, schedulable_bool),
             )
-        return redirect(f"/spaces?message={urllib.parse.quote(f'已成功新增空間教室「{clean_code} - {clean_name}」！')}")
+        return redirect(f"/spaces?message={urllib.parse.quote(f'已成功新增空間教室「{clean_code} - {clean_name}」！')}&map={clean_floor}#floor-{clean_floor}")
     except UniqueViolation:
         return redirect(f"/spaces?error={urllib.parse.quote(f'教室房號「{clean_code}」已存在，請勿重複新增。')}")
     except Exception as ex:

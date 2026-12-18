@@ -172,7 +172,8 @@ def test_locked_room_keys_integration(api):
     assert api.patch("/api/admin/items/1/quantity", json={"total_quantity": 50}, headers=adm).status_code == 400
 
     # 預約未勾選任何器材時，仍強制預設附帶該教室鑰匙
-    tomorrow = (date.today() + timedelta(days=3)).isoformat()
+    from app.services import scheduling
+    tomorrow = (scheduling.local_now().date() + timedelta(days=3)).isoformat()
     r = api.post(
         "/api/bookings",
         json={

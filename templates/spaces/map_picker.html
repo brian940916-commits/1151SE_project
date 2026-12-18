@@ -1,0 +1,11 @@
+{% from "spaces/floor_map.html" import floor_map %}
+<fieldset class="map-picker">
+  <legend>選擇教室</legend>
+  <small>點選白色房號新增資料，點選藍色房號編輯已有資料。</small>
+  <div class="map-scroll" aria-label="選擇平面圖上的房號"></div>
+  <output aria-live="polite"></output>
+  {% for f, label in levels.items() %}
+    <template data-level="{{ f }}">{{ floor_map(f, label, floors[f]) }}</template>
+  {% endfor %}
+</fieldset>
+<script src="/static/map-picker.js" defer></script>

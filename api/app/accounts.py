@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import mfa
 from .db import connect
 from .security import hash_password, matches, token_hash
 
@@ -66,31 +67,27 @@ def register(data: Registration):
 
 def login(data: Credentials):
     with connect() as db:
-        user = db.execute("SELECT * FROM users WHERE username=%s", (data.username,)).fetchone()
+        user = db.execute("SELECT * FROM users WHERE username=%s FOR UPDATE", (data.username,)).fetchone()
         valid = matches(data.password, user["password_hash"] if user else dummy_hash)
         if not user or not valid:
             raise HTTPException(401, "帳號或密碼錯誤")
         if user["approval_status"] != "approved":
             message = "帳號等待審核" if user["approval_status"] == "pending" else "帳號申請已退件"
             raise HTTPException(403, message)
-        token = secrets.token_urlsafe(32)
-        db.execute("DELETE FROM auth_sessions WHERE expires_at <= now()")
-        db.execute(
-            "INSERT INTO auth_sessions VALUES (%s,%s,now()+interval '8 hours')",
-            (token_hash(token), user["user_id"]),
-        )
-        return {"access_token": token, "token_type": "bearer"}
+        return mfa.after_password(db, user["user_id"])
 
 
 def change_user_password(data: ChangePassword, user: dict, keep_token: str | None = None):
     with connect() as db:
-        user_row = db.execute("SELECT password_hash FROM users WHERE user_id=%s", (user["user_id"],)).fetchone()
+        user_row = db.execute("SELECT password_hash FROM users WHERE user_id=%s FOR UPDATE", (user["user_id"],)).fetchone()
         if not user_row or not matches(data.old_password, user_row["password_hash"]):
             raise HTTPException(400, "目前密碼不正確，請重新輸入")
         db.execute(
             "UPDATE users SET password_hash=%s WHERE user_id=%s",
             (hash_password(data.new_password), user["user_id"]),
         )
+        db.execute("DELETE FROM user_totp WHERE user_id=%s AND NOT enabled", (user["user_id"],))
+        db.execute("UPDATE user_totp SET challenge_hash=NULL WHERE user_id=%s", (user["user_id"],))
         if keep_token:
             db.execute(
                 "DELETE FROM auth_sessions WHERE user_id=%s AND token_hash <> %s",

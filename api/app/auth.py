@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .db import connect
 from .security import token_hash
+from .tokens import subject
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -29,12 +30,15 @@ def session_token(request: Request, auth: HTTPAuthorizationCredentials | None = 
 def get_user_by_token(token: str | None) -> dict | None:
     if not token:
         return None
+    user_id = subject(token)
+    if user_id is None:
+        return None
     with connect() as db:
         return db.execute(
             "SELECT u.user_id, username, role, approval_status FROM users u "
-            "JOIN auth_sessions s USING (user_id) WHERE token_hash=%s "
+            "JOIN auth_sessions s USING (user_id) WHERE token_hash=%s AND u.user_id=%s "
             "AND expires_at > now() AND approval_status='approved'",
-            (token_hash(token),),
+            (token_hash(token), user_id),
         ).fetchone()
 
 

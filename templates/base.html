@@ -19,9 +19,11 @@
       {% endif %}
       {% if user.role == 'admin' %}
         <a href="/admin/bookings">審核與領還</a>
+        <a href="/admin/rooms">新增教室</a>
         <a href="/admin/items">物品庫存</a>
         <a href="/admin/users">帳號審核</a>
       {% endif %}
+      <a href="/auth/two-factor">兩步驟驗證</a>
       <a href="/auth/change-password">修改密碼</a>
       <span>{{ user.username }}（{{ {'admin':'管理員', 'student':'學生', 'teacher':'老師'}[user.role] }}）</span>
       <form method="post" action="/auth/logout" class="inline-form">

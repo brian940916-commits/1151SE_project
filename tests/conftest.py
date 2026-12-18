@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def api(monkeypatch):
+    import secrets
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))
+    monkeypatch.setenv("TOTP_KEY", Fernet.generate_key().decode())
     url = os.environ.get('SCHEDULING_TEST_DATABASE_URL')
     if not url:
         pytest.skip('Set SCHEDULING_TEST_DATABASE_URL to a disposable *_test database')

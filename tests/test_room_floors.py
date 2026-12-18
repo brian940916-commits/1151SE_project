@@ -4,6 +4,32 @@ from app.db import connect
 from conftest import headers
 
 
+def test_create_room_page_is_admin_only(api):
+    path = "/admin/rooms"
+    link = 'href="/admin/rooms">新增教室</a>'
+    for role in (None, "student1", "teacher1"):
+        auth = headers(api, role) if role else {}
+        assert link not in api.get("/spaces", headers=auth).text
+        assert api.get(path, headers=auth).status_code == (403 if role else 401)
+        assert api.post(path, headers=auth, data={"csrf": api.cookies["csrf_token"]}).status_code == (403 if role else 401)
+
+    admin = headers(api, "admin1")
+    listing = api.get("/spaces", headers=admin).text
+    assert link in listing and 'name="room_code"' not in listing and "map-picker.js" not in listing
+    form = api.get(path, headers=admin)
+    assert form.status_code == 200 and 'action="/admin/rooms"' in form.text
+    assert form.text.count("template data-level=") == 6 and "map-picker.js" in form.text
+    data = dict(room_code="管116", name="研討室", floor="1", map_mode="fixed", is_bookable="true")
+    assert api.post(path, headers=admin, data=data).status_code == 403
+    data["csrf"] = re.search(r'name="csrf" value="([^"]+)"', form.text)[1]
+    created = api.post(path, headers=admin, data=data)
+    assert created.status_code == 200 and "map=1" in str(created.url)
+    assert 'aria-label="管116 研討室"' in created.text
+    assert 'aria-label="管116 研討室"' in api.get(path, headers=admin).text
+    room = next(r for r in api.get("/api/rooms").json() if r["room_code"] == "管116")
+    assert room["is_bookable"] and not room["is_schedulable"]
+
+
 def test_floor_validation_on_api_and_web_forms(api):
     admin = headers(api, "admin1")
     api.get("/spaces", headers=admin)

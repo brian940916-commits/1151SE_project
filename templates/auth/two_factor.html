@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}兩步驟驗證{% endblock %}
+{% block content %}
+<h1>兩步驟驗證</h1>
+{% if completed or recovery_code %}
+<section class="account">
+  {% if recovery_code %}
+    <h2>{{ '復原碼已更新' if signed_in else '已啟用兩步驟驗證' }}</h2>
+    <p>請將這組一次性復原碼保存在安全的地方。離開後無法再查看，手機遺失時可用它登入。</p>
+    <code class="factor-key">{{ recovery_code }}</code>
+  {% else %}<h2>已停用兩步驟驗證</h2>{% endif %}
+  {% if signed_in %}<a href="{{ destination }}">繼續使用</a>
+  {% else %}<p>所有裝置均已登出。剛使用的驗證碼無法重複使用。</p><a href="/auth/login">重新登入</a>{% endif %}
+</section>
+{% else %}
+<form class="account" method="post" action="/auth/two-factor">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if enabled %}
+    <h2>已啟用</h2><p>停用後，登入時只需密碼。所有裝置都會登出。</p>
+  {% elif secret or retry %}
+    <h2>連結驗證器 App</h2>
+    {% if secret %}
+      <p>用 Google Authenticator 或其他驗證器掃描下方 QR Code，也可以手動輸入設定金鑰。請在十分鐘內完成驗證。</p>
+      <img class="factor-qr" src="data:image/png;base64,{{ qr }}" alt="驗證器設定 QR Code">
+      <code class="factor-key">{{ secret }}</code>
+    {% endif %}
+    <p>請再次輸入密碼及 App 顯示的驗證碼。啟用後所有裝置都會登出。</p>
+    <a href="/auth/two-factor">重新設定</a>
+  {% else %}
+    <h2>尚未啟用</h2><p>啟用後，每次登入還需要驗證器 App 產生的六位數驗證碼。請先準備好手機，並避免綁定共用示範帳號。</p>
+  {% endif %}
+  <label>目前密碼<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+  {% if enabled or secret or retry %}
+    <label>{{ '驗證碼或復原碼' if enabled else '六位數驗證碼' }}<input name="code" autocomplete="one-time-code" {% if not enabled %}inputmode="numeric" pattern="[0-9]{6}"{% endif %} required></label>
+  {% endif %}
+  {% if enabled %}<button name="action" value="disable">停用並登出</button>
+  {% elif secret or retry %}<button name="action" value="enable">啟用並登出</button>
+  {% else %}<button name="action" value="begin">開始設定</button>{% endif %}
+</form>
+{% endif %}
+{% endblock %}
