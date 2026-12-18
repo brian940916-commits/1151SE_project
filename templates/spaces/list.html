@@ -202,7 +202,7 @@
     requestTokens.set(workspace, token);
 
     try {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+      const res = await fetch(window.tabUrl(`/api/rooms/${encodeURIComponent(roomId)}`), {
         headers: { Accept: 'application/json' },
       });
       if (requestTokens.get(workspace) !== token) return;

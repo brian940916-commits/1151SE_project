@@ -2,6 +2,7 @@
 {% block title %}登入{% endblock %}
 {% block content %}
 <h1>登入</h1>
+<p>每個分頁可登入不同帳號。重新整理會保留登入，登出只影響本分頁。</p>
 <form class="account" action="/auth/login" method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="destination" value="{{ destination|default('') }}">

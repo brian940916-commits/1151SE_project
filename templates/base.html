@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="/static/tab-session.js"></script>
   <title>{% block title %}{% endblock %}｜管院空間系統</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', path='img/ncnu-favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='site.css') }}">
@@ -25,6 +26,7 @@
       {% endif %}
       <a href="/auth/two-factor">兩步驟驗證</a>
       <a href="/auth/change-password">修改密碼</a>
+      <a href="/auth/login" target="_blank" rel="noopener">新分頁登入</a>
       <span>{{ user.username }}（{{ {'admin':'管理員', 'student':'學生', 'teacher':'老師'}[user.role] }}）</span>
       <form method="post" action="/auth/logout" class="inline-form">
         <input type="hidden" name="csrf" value="{{ csrf }}">

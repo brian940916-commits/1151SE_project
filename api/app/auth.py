@@ -7,12 +7,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from .db import connect
 from .security import token_hash
 from .tokens import subject
+from .tab_sessions import read_cookie
 
 bearer = HTTPBearer(auto_error=False)
 
 
 def check_csrf(request: Request, submitted: str):
-    expected = request.cookies.get("csrf_token", "")
+    expected = read_cookie(request, "csrf_token", "")
     if not expected or not submitted or not secrets.compare_digest(expected.encode(), submitted.encode()):
         raise HTTPException(403, "表單已失效，請重新整理後再試。")
 
@@ -20,9 +21,9 @@ def check_csrf(request: Request, submitted: str):
 def session_token(request: Request, auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if "authorization" in request.headers:
         return auth.credentials if auth else None
-    token = request.cookies.get("access_token")
+    token = read_cookie(request, "access_token")
     if token and request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        if request.url.path != "/api/auth/logout" or "csrf_token" in request.cookies:
+        if request.url.path != "/api/auth/logout" or read_cookie(request, "csrf_token") is not None:
             check_csrf(request, request.headers.get("X-CSRF-Token", ""))
     return token
 

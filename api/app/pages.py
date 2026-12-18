@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 
 from .auth import check_csrf
 from .db import ROOT
+from .tab_sessions import clear_cookie, cookie_name, cookie_path, read_cookie
 
 templates = Jinja2Templates(directory=ROOT / "templates")
 notices = {
@@ -41,12 +42,12 @@ def cookie_options(request: Request):
         request.url.scheme == "https"
         or request.headers.get("x-forwarded-proto") == "https"
     )
-    return {"httponly": True, "samesite": "lax", "secure": is_https}
+    return {"path": cookie_path(request), "httponly": True, "samesite": "lax", "secure": is_https}
 
 
 def page(request: Request, template: str, *, user=None, status=200, **context):
-    expired = hasattr(request.state, "user") and user is None and "access_token" in request.cookies
-    csrf = request.cookies.get("csrf_token") or secrets.token_urlsafe(32)
+    expired = hasattr(request.state, "user") and user is None and read_cookie(request, "access_token") is not None
+    csrf = read_cookie(request, "csrf_token") or secrets.token_urlsafe(32)
     notice_key = request.query_params.get("notice")
     msg = context.pop("message", None)
     if msg is None:
@@ -73,10 +74,10 @@ def page(request: Request, template: str, *, user=None, status=200, **context):
         status_code=status,
         headers={"Cache-Control": "no-store"},
     )
-    if "csrf_token" not in request.cookies:
-        response.set_cookie("csrf_token", csrf, **cookie_options(request))
+    if not read_cookie(request, "csrf_token"):
+        response.set_cookie(cookie_name(request, "csrf_token"), csrf, **cookie_options(request))
     if expired:
-        response.delete_cookie("access_token")
+        clear_cookie(request, response, "access_token")
     return response
 
 

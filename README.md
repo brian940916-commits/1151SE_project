@@ -118,6 +118,12 @@ SELECT to_regclass('public.users') AS users_table,
 3. 按上方的金鑰產生指令設定 Vercel Production 的 JWT_SECRET 及 TOTP_KEY。若已設定請保留。單獨儲存每個值，保留結尾的等號。不要把金鑰貼到 SQL Editor 或提交至 GitHub。
 4. 確認資料表與金鑰就緒後再合併到 main。部署完成後重新登入，使用個人測試帳號驗證綁定與二次登入。若要在 Preview 測試，請使用獨立的測試資料庫及金鑰。
 
+## 同一瀏覽器使用多個帳號
+
+登入後點選「新分頁登入」，即可在另一個普通分頁使用不同帳號。重新整理保留身分，登出只撤銷本分頁的工作階段。更改密碼、啟用或停用兩步驟驗證仍依帳號安全規則撤銷其他工作階段。
+
+瀏覽器需啟用 JavaScript 與分頁儲存空間。每個分頁以隨機識別碼區分站內路徑，JWT 與表單驗證碼保存在該路徑的 HttpOnly Cookie。識別碼本身不提供登入權限。直接呼叫 API 的用戶端仍可用原本的 Bearer 憑證。分頁隔離適合角色測試，共用電腦請在離開前逐一登出。
+
 ## 兩步驟驗證與平面圖
 
 - 登入後選「兩步驟驗證」，輸入目前密碼，使用驗證器 App 掃描 QR Code 或輸入設定金鑰。十分鐘內以密碼與六位數動態碼確認，再將單次復原碼另存於安全處。啟用或停用會登出所有裝置。請用個人帳號測試，避免鎖住共用 Demo 帳號。
@@ -141,7 +147,7 @@ SELECT to_regclass('public.users') AS users_table,
 | GET | /api/admin/pending | 管理員查詢待審帳號。 |
 | POST | /api/admin/users/{user_id}/review | 管理員送出 status 為 approved 或 rejected。已處理的申請回傳 409。 |
 
-從 `app.auth` 匯入 `current_user` 或 `admin`，搭配 FastAPI 的 `Depends` 使用。兩者優先讀取 Bearer 憑證，瀏覽器則可用登入表單設定的八小時 HttpOnly Cookie（`access_token`）。登出會撤銷伺服器端憑證。頁面繼承 `templates/base.html`，使用 `app.pages.page` 傳入登入者和表單 CSRF 欄位。修改資料的網頁表單用 `Depends(verify_form)` 驗證；以 Cookie 呼叫需登入的寫入 API 時，將頁面表單的 `csrf` 值放入 `X-CSRF-Token` 標頭。Bearer 用戶端維持原呼叫方式。
+從 `app.auth` 匯入 `current_user` 或 `admin`，搭配 FastAPI 的 `Depends` 使用。兩者優先讀取 Bearer 憑證，瀏覽器則可用登入表單設定的八小時 HttpOnly Cookie（分頁路徑使用 `tab_access_token`，舊版無前綴請求使用 `access_token`）。登出會撤銷伺服器端憑證。頁面繼承 `templates/base.html`，使用 `app.pages.page` 傳入登入者和表單 CSRF 欄位。修改資料的網頁表單用 `Depends(verify_form)` 驗證；以 Cookie 呼叫需登入的寫入 API 時，將頁面表單的 `csrf` 值放入 `X-CSRF-Token` 標頭。Bearer 用戶端維持原呼叫方式。
 
 ## 教室資料與照片來源
 

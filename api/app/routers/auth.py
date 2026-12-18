@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from .. import accounts, mfa
 from ..auth import admin, current_user, optional_user, revoke, session_token
 from ..pages import cookie_options, page, redirect, verify_form
+from ..tab_sessions import clear_cookie, cookie_name, read_cookie
 
 router = APIRouter()
 api = APIRouter(prefix="/api")
@@ -30,7 +31,7 @@ def change_password(
     request: Request = None,
     user=Depends(current_user),
 ):
-    keep_token = request.cookies.get("access_token") if request is not None else None
+    keep_token = read_cookie(request, "access_token") if request is not None else None
     return accounts.change_user_password(data, user, keep_token=keep_token)
 
 
@@ -38,8 +39,8 @@ def change_password(
 def api_logout(request: Request, token=Depends(session_token)):
     revoke(token)
     response = Response(status_code=204)
-    if token and token == request.cookies.get("access_token"):
-        response.delete_cookie("access_token")
+    if token and token == read_cookie(request, "access_token"):
+        clear_cookie(request, response, "access_token")
     return response
 
 
@@ -115,14 +116,14 @@ def verify_login(request: Request, challenge: Annotated[str, Form()], code: Anno
 
 
 def finish_login(request, result, destination):
-    revoke(request.cookies.get("access_token"))
+    revoke(read_cookie(request, "access_token"))
     response = redirect("/scheduling" if destination == "scheduling" else "/spaces?notice=login")
     if result.get("recovery_code"):
         response = page(request, "auth/two_factor.html", recovery_code=result["recovery_code"],
                         signed_in=True, destination=response.headers["location"])
     options = cookie_options(request)
-    response.set_cookie("access_token", result["access_token"], max_age=28800, **options)
-    response.set_cookie("csrf_token", secrets.token_urlsafe(32), **options)
+    response.set_cookie(cookie_name(request, "access_token"), result["access_token"], max_age=28800, **options)
+    response.set_cookie(cookie_name(request, "csrf_token"), secrets.token_urlsafe(32), **options)
     return response
 
 
@@ -144,8 +145,8 @@ def manage_factor(request: Request, action: Annotated[str, Form()], password: An
         return page(request, "auth/two_factor.html", user=user, enabled=mfa.enabled(user),
                     retry=action == "enable", error=exc.detail, status=exc.status_code)
     response = page(request, "auth/two_factor.html", completed=True, **result)
-    response.delete_cookie("access_token")
-    response.delete_cookie("csrf_token")
+    clear_cookie(request, response, "access_token")
+    clear_cookie(request, response, "csrf_token")
     return response
 
 
@@ -170,7 +171,7 @@ def change_password_form(
             new_password=new_password,
             confirm_password=confirm_password,
         )
-        accounts.change_user_password(data, user, keep_token=request.cookies.get("access_token"))
+        accounts.change_user_password(data, user, keep_token=read_cookie(request, "access_token"))
     except (ValidationError, HTTPException) as exc:
         error = exc.detail if isinstance(exc, HTTPException) else "新密碼格式不符或兩次輸入不一致。"
         status = exc.status_code if isinstance(exc, HTTPException) else 422
@@ -180,10 +181,10 @@ def change_password_form(
 
 @web.post("/auth/logout", dependencies=[Depends(verify_form)])
 def logout_form(request: Request):
-    revoke(request.cookies.get("access_token"))
+    revoke(read_cookie(request, "access_token"))
     response = redirect("/auth/login?notice=logout")
-    response.delete_cookie("access_token")
-    response.delete_cookie("csrf_token")
+    clear_cookie(request, response, "access_token")
+    clear_cookie(request, response, "csrf_token")
     return response
 
 

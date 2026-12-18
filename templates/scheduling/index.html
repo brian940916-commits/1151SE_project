@@ -23,7 +23,7 @@
     <label class="field">密碼<input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">登入</button>
   </form>
-  <p>請使用已核准的老師或管理員帳號登入。登入後全站共用同一個帳號。</p>
+  <p>請使用已核准的老師或管理員帳號登入。登入只適用於本分頁，其他分頁可使用不同帳號。</p>
   {% else %}
   <div id="identity" class="muted">正在載入排課資料…</div>
   {% endif %}
@@ -340,7 +340,7 @@
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
       headers['X-CSRF-Token'] = csrfToken;
     }
-    const response = await fetch(path, { credentials: 'same-origin', ...options, headers });
+    const response = await fetch(window.tabUrl(path), { credentials: 'same-origin', ...options, headers });
     const body = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok) {
       const detail = body?.detail;

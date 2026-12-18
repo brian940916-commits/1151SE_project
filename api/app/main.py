@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import accounts
 from .db import ROOT
+from .tab_sessions import TabSessions
 from .pages import page
 from .routers import (
     auth,
@@ -24,6 +25,7 @@ from .routers import (
 )
 
 app = FastAPI(title="1151 SE 管院空間系統")
+app.add_middleware(TabSessions)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 # 掛載所有模組路由
